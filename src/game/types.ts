@@ -1,4 +1,11 @@
-export type CarClass = 'economy' | 'sedan' | 'suv' | 'muscle' | 'sports' | 'supercar';
+export type CarClass =
+  | 'economy'
+  | 'sedan'
+  | 'suv'
+  | 'muscle'
+  | 'luxury'
+  | 'sports'
+  | 'supercar';
 
 export interface CarModel {
   id: string;
@@ -7,6 +14,7 @@ export interface CarModel {
   carClass: CarClass;
   basePrice: number;
   yearRange: [number, number];
+  image: string;
 }
 
 export interface CarColor {
@@ -21,6 +29,7 @@ export interface CarInstance {
   name: string;
   carClass: CarClass;
   year: number;
+  image: string;
   colorHex: string;
   colorName: string;
   plate: string;

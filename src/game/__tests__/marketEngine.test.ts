@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   calculateMarketValue,
   generateOlxListings,
   generateShadowListings,
 } from '../carGenerator';
+import { CAR_MODELS } from '../catalog';
 import {
   acquireShadowCar,
   advanceDay,
@@ -24,14 +27,15 @@ import type { CarInstance } from '../types';
 function makeSampleCar(overrides: Partial<CarInstance> = {}): CarInstance {
   return {
     id: 'car-test-1',
-    modelId: 'sultan',
-    brand: 'Karin',
-    name: 'Sultan',
+    modelId: 'subaru-impreza-wrx',
+    brand: 'Subaru',
+    name: 'Impreza WRX',
     carClass: 'sedan',
     year: 2012,
+    image: './images/cars/subaru-impreza-wrx.jpg',
     colorHex: '#2563eb',
     colorName: 'Синій Сапфір',
-    plate: 'LS 1234 AB',
+    plate: 'AA 1234 AB',
     realMileage: 120000,
     displayedMileage: 120000,
     condition: 60,
@@ -47,6 +51,27 @@ function makeSampleCar(overrides: Partial<CarInstance> = {}): CarInstance {
   };
 }
 
+describe('catalog', () => {
+  it('contains 30 real cars including luxury and supercar brands with local photos on disk', () => {
+    expect(CAR_MODELS).toHaveLength(30);
+
+    const brands = new Set(CAR_MODELS.map((m) => m.brand));
+    expect(brands.has('Rolls-Royce')).toBe(true);
+    expect(brands.has('Cadillac')).toBe(true);
+    expect(brands.has('Mercedes-Maybach')).toBe(true);
+    expect(brands.has('Ferrari')).toBe(true);
+    expect(brands.has('Lamborghini')).toBe(true);
+
+    const publicDir = path.resolve(process.cwd(), 'public');
+    for (const model of CAR_MODELS) {
+      expect(model.image.startsWith('./images/cars/')).toBe(true);
+      const rel = model.image.replace(/^\.\//, '');
+      const fullPath = path.join(publicDir, rel);
+      expect(fs.existsSync(fullPath), `Missing image for ${model.id}: ${fullPath}`).toBe(true);
+    }
+  });
+});
+
 describe('carGenerator', () => {
   it('calculates higher market value for better condition, cleanliness, and tuning', () => {
     const rough = makeSampleCar({ condition: 45, cleanliness: 30, tuningLevel: 0 });
@@ -57,22 +82,41 @@ describe('carGenerator', () => {
     expect(calculateMarketValue(tuned)).toBeGreaterThan(calculateMarketValue(clean));
   });
 
-  it('penalizes market value when car is stolen and VIN is not forged', () => {
-    const cleanStolen = makeSampleCar({ isStolen: true, vinClean: true });
-    const dirtyStolen = makeSampleCar({ isStolen: true, vinClean: false });
+  it('values Rolls-Royce Phantom VIII in luxury range and penalizes uncleaned stolen status', () => {
+    const cleanRolls = makeSampleCar({
+      modelId: 'rolls-royce-phantom',
+      brand: 'Rolls-Royce',
+      name: 'Phantom VIII',
+      carClass: 'luxury',
+      year: 2022,
+      image: './images/cars/rolls-royce-phantom.jpg',
+      condition: 95,
+      cleanliness: 95,
+      isStolen: true,
+      vinClean: true,
+    });
+    const dirtyRolls = { ...cleanRolls, vinClean: false };
 
-    expect(calculateMarketValue(dirtyStolen)).toBeLessThan(calculateMarketValue(cleanStolen));
+    expect(calculateMarketValue(cleanRolls)).toBeGreaterThan(100000);
+    expect(calculateMarketValue(dirtyRolls)).toBeLessThan(calculateMarketValue(cleanRolls));
   });
 
-  it('generates OLX and Shadow listings with expected structure', () => {
-    const olx = generateOlxListings(1, 3.5, 8);
-    const shadow = generateShadowListings(3, 4);
+  it('generates OLX and Shadow listings with real images and starter/aspirational mix', () => {
+    const olx = generateOlxListings(1, 3.5, 12);
+    const shadow = generateShadowListings(1, 6);
 
-    expect(olx).toHaveLength(8);
-    expect(olx.every((l) => !l.isShadow && l.askingPrice >= 600)).toBe(true);
+    expect(olx).toHaveLength(12);
+    expect(olx.every((l) => !l.isShadow && l.car.image.startsWith('./images/cars/'))).toBe(true);
+    expect(
+      olx.some((l) => ['luxury', 'supercar', 'sports'].includes(l.car.carClass))
+    ).toBe(true);
 
-    expect(shadow).toHaveLength(4);
-    expect(shadow.every((l) => l.isShadow && l.car.isStolen && !l.car.vinClean)).toBe(true);
+    expect(shadow).toHaveLength(6);
+    expect(
+      shadow.every(
+        (l) => l.isShadow && l.car.isStolen && !l.car.vinClean && l.car.image.startsWith('./images/cars/')
+      )
+    ).toBe(true);
   });
 });
 
@@ -149,7 +193,7 @@ describe('marketEngine', () => {
   });
 
   it('buys a car, lists on OLX, advances day, and triggers sting on uncleaned undercover sale', () => {
-    let state = { ...createInitialState(), money: 30000 };
+    let state = { ...createInitialState(), money: 50000 };
     const olxTarget = state.olxListings.find((l) => l.askingPrice <= 15000) ?? state.olxListings[0];
     const buyRes = buyOlxCar(state, olxTarget.id, Math.min(olxTarget.askingPrice, 15000));
     expect(buyRes.ok).toBe(true);
@@ -172,7 +216,6 @@ describe('marketEngine', () => {
     expect(dayRes.state.day).toBe(2);
     expect(dayRes.state.policeHeat).toBeGreaterThan(10);
 
-    // Simulate undercover sting if selling uncleaned stolen car
     const listing = dayRes.state.playerListings[0];
     const stingState = {
       ...dayRes.state,

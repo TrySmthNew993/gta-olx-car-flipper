@@ -5,55 +5,310 @@ export const CAR_CLASS_LABELS: Record<CarClass, string> = {
   sedan: 'Седан',
   suv: 'Позашляховик',
   muscle: 'Маслкар',
+  luxury: 'Люкс',
   sports: 'Спорткар',
   supercar: 'Суперкар',
 };
 
 export const CAR_MODELS: CarModel[] = [
-  // Economy
-  { id: 'blista-compact', brand: 'Karin', name: 'Blista Compact', carClass: 'economy', basePrice: 3200, yearRange: [1998, 2008] },
-  { id: 'asea', brand: 'Declasse', name: 'Asea', carClass: 'economy', basePrice: 4100, yearRange: [2004, 2013] },
-  { id: 'panto', brand: 'Benefactor', name: 'Panto', carClass: 'economy', basePrice: 4800, yearRange: [2010, 2018] },
+  // Economy (4)
+  {
+    id: 'daewoo-lanos',
+    brand: 'Daewoo',
+    name: 'Lanos',
+    carClass: 'economy',
+    basePrice: 3100,
+    yearRange: [2002, 2010],
+    image: './images/cars/daewoo-lanos.jpg',
+  },
+  {
+    id: 'honda-civic',
+    brand: 'Honda',
+    name: 'Civic',
+    carClass: 'economy',
+    basePrice: 3600,
+    yearRange: [2008, 2016],
+    image: './images/cars/honda-civic.jpg',
+  },
+  {
+    id: 'vw-golf-4',
+    brand: 'Volkswagen',
+    name: 'Golf IV',
+    carClass: 'economy',
+    basePrice: 4300,
+    yearRange: [1999, 2005],
+    image: './images/cars/vw-golf-4.jpg',
+  },
+  {
+    id: 'smart-fortwo',
+    brand: 'Smart',
+    name: 'Fortwo',
+    carClass: 'economy',
+    basePrice: 4900,
+    yearRange: [2010, 2018],
+    image: './images/cars/smart-fortwo.jpg',
+  },
 
-  // Sedan
-  { id: 'sultan', brand: 'Karin', name: 'Sultan', carClass: 'sedan', basePrice: 9500, yearRange: [2005, 2015] },
-  { id: 'schafter', brand: 'Benefactor', name: 'Schafter V12', carClass: 'sedan', basePrice: 14500, yearRange: [2011, 2019] },
-  { id: 'tailgater', brand: 'Obey', name: 'Tailgater S', carClass: 'sedan', basePrice: 12800, yearRange: [2012, 2021] },
+  // Sedan (4)
+  {
+    id: 'subaru-impreza-wrx',
+    brand: 'Subaru',
+    name: 'Impreza WRX',
+    carClass: 'sedan',
+    basePrice: 9800,
+    yearRange: [2005, 2015],
+    image: './images/cars/subaru-impreza-wrx.jpg',
+  },
+  {
+    id: 'audi-a6',
+    brand: 'Audi',
+    name: 'A6 S-Line',
+    carClass: 'sedan',
+    basePrice: 13200,
+    yearRange: [2011, 2019],
+    image: './images/cars/audi-a6.jpg',
+  },
+  {
+    id: 'mercedes-e63',
+    brand: 'Mercedes-Benz',
+    name: 'E63 AMG',
+    carClass: 'sedan',
+    basePrice: 15500,
+    yearRange: [2011, 2019],
+    image: './images/cars/mercedes-e63.jpg',
+  },
+  {
+    id: 'bmw-m5',
+    brand: 'BMW',
+    name: 'M5 F90',
+    carClass: 'sedan',
+    basePrice: 24000,
+    yearRange: [2017, 2023],
+    image: './images/cars/bmw-m5.jpg',
+  },
 
-  // SUV
-  { id: 'baller', brand: 'Gallivanter', name: 'Baller ST', carClass: 'suv', basePrice: 18500, yearRange: [2014, 2022] },
-  { id: 'granger', brand: 'Declasse', name: 'Granger 3600', carClass: 'suv', basePrice: 15900, yearRange: [2010, 2019] },
-  { id: 'dubsta', brand: 'Benefactor', name: 'Dubsta 4x4', carClass: 'suv', basePrice: 22000, yearRange: [2013, 2022] },
+  // SUV (4)
+  {
+    id: 'chevrolet-suburban',
+    brand: 'Chevrolet',
+    name: 'Suburban',
+    carClass: 'suv',
+    basePrice: 17500,
+    yearRange: [2012, 2021],
+    image: './images/cars/chevrolet-suburban.jpg',
+  },
+  {
+    id: 'range-rover-sport',
+    brand: 'Land Rover',
+    name: 'Range Rover Sport',
+    carClass: 'suv',
+    basePrice: 21000,
+    yearRange: [2014, 2022],
+    image: './images/cars/range-rover-sport.jpg',
+  },
+  {
+    id: 'porsche-cayenne',
+    brand: 'Porsche',
+    name: 'Cayenne',
+    carClass: 'suv',
+    basePrice: 25500,
+    yearRange: [2014, 2022],
+    image: './images/cars/porsche-cayenne.jpg',
+  },
+  {
+    id: 'mercedes-g63',
+    brand: 'Mercedes-AMG',
+    name: 'G 63',
+    carClass: 'suv',
+    basePrice: 36000,
+    yearRange: [2015, 2023],
+    image: './images/cars/mercedes-g63.jpg',
+  },
 
-  // Muscle
-  { id: 'gauntlet', brand: 'Bravado', name: 'Gauntlet Classic', carClass: 'muscle', basePrice: 16500, yearRange: [1972, 2016] },
-  { id: 'dominator', brand: 'Vapid', name: 'Dominator GTX', carClass: 'muscle', basePrice: 21500, yearRange: [2014, 2022] },
-  { id: 'sabre', brand: 'Declasse', name: 'Sabre Turbo', carClass: 'muscle', basePrice: 13200, yearRange: [1978, 2009] },
+  // Muscle (3)
+  {
+    id: 'chevrolet-camaro-ss',
+    brand: 'Chevrolet',
+    name: 'Camaro SS',
+    carClass: 'muscle',
+    basePrice: 17800,
+    yearRange: [2012, 2021],
+    image: './images/cars/chevrolet-camaro-ss.jpg',
+  },
+  {
+    id: 'dodge-challenger',
+    brand: 'Dodge',
+    name: 'Challenger R/T',
+    carClass: 'muscle',
+    basePrice: 19500,
+    yearRange: [2013, 2022],
+    image: './images/cars/dodge-challenger.jpg',
+  },
+  {
+    id: 'ford-mustang-gt',
+    brand: 'Ford',
+    name: 'Mustang GT',
+    carClass: 'muscle',
+    basePrice: 22500,
+    yearRange: [2014, 2023],
+    image: './images/cars/ford-mustang-gt.jpg',
+  },
 
-  // Sports
-  { id: 'elegy', brand: 'Annis', name: 'Elegy RH8', carClass: 'sports', basePrice: 29000, yearRange: [2013, 2022] },
-  { id: 'comet', brand: 'Pfister', name: 'Comet S2', carClass: 'sports', basePrice: 36000, yearRange: [2015, 2023] },
-  { id: 'banshee', brand: 'Bravado', name: 'Banshee 900R', carClass: 'sports', basePrice: 33500, yearRange: [2011, 2021] },
+  // Luxury (5)
+  {
+    id: 'cadillac-escalade',
+    brand: 'Cadillac',
+    name: 'Escalade',
+    carClass: 'luxury',
+    basePrice: 52000,
+    yearRange: [2018, 2024],
+    image: './images/cars/cadillac-escalade.jpg',
+  },
+  {
+    id: 'mercedes-maybach-s680',
+    brand: 'Mercedes-Maybach',
+    name: 'S 680',
+    carClass: 'luxury',
+    basePrice: 78000,
+    yearRange: [2019, 2024],
+    image: './images/cars/mercedes-maybach-s680.jpg',
+  },
+  {
+    id: 'bentley-continental-gt',
+    brand: 'Bentley',
+    name: 'Continental GT',
+    carClass: 'luxury',
+    basePrice: 86000,
+    yearRange: [2018, 2024],
+    image: './images/cars/bentley-continental-gt.jpg',
+  },
+  {
+    id: 'rolls-royce-cullinan',
+    brand: 'Rolls-Royce',
+    name: 'Cullinan',
+    carClass: 'luxury',
+    basePrice: 125000,
+    yearRange: [2019, 2024],
+    image: './images/cars/rolls-royce-cullinan.jpg',
+  },
+  {
+    id: 'rolls-royce-phantom',
+    brand: 'Rolls-Royce',
+    name: 'Phantom VIII',
+    carClass: 'luxury',
+    basePrice: 145000,
+    yearRange: [2018, 2024],
+    image: './images/cars/rolls-royce-phantom.jpg',
+  },
 
-  // Supercar
-  { id: 'infernus', brand: 'Pegassi', name: 'Infernus', carClass: 'supercar', basePrice: 68000, yearRange: [2012, 2020] },
-  { id: 'turismo', brand: 'Grotti', name: 'Turismo R', carClass: 'supercar', basePrice: 82000, yearRange: [2015, 2023] },
-  { id: 'adder', brand: 'Truffade', name: 'Adder', carClass: 'supercar', basePrice: 105000, yearRange: [2014, 2022] },
+  // Sports (4)
+  {
+    id: 'nissan-gtr-r35',
+    brand: 'Nissan',
+    name: 'GT-R R35',
+    carClass: 'sports',
+    basePrice: 34000,
+    yearRange: [2013, 2022],
+    image: './images/cars/nissan-gtr-r35.jpg',
+  },
+  {
+    id: 'dodge-viper',
+    brand: 'Dodge',
+    name: 'Viper SRT',
+    carClass: 'sports',
+    basePrice: 42000,
+    yearRange: [2013, 2017],
+    image: './images/cars/dodge-viper.jpg',
+  },
+  {
+    id: 'audi-r8',
+    brand: 'Audi',
+    name: 'R8 V10',
+    carClass: 'sports',
+    basePrice: 46000,
+    yearRange: [2015, 2023],
+    image: './images/cars/audi-r8.jpg',
+  },
+  {
+    id: 'porsche-911-gt3',
+    brand: 'Porsche',
+    name: '911 GT3',
+    carClass: 'sports',
+    basePrice: 48000,
+    yearRange: [2016, 2023],
+    image: './images/cars/porsche-911-gt3.jpg',
+  },
+
+  // Supercar (6)
+  {
+    id: 'lamborghini-murcielago',
+    brand: 'Lamborghini',
+    name: 'Murciélago',
+    carClass: 'supercar',
+    basePrice: 74000,
+    yearRange: [2004, 2010],
+    image: './images/cars/lamborghini-murcielago.jpg',
+  },
+  {
+    id: 'lamborghini-urus',
+    brand: 'Lamborghini',
+    name: 'Urus',
+    carClass: 'supercar',
+    basePrice: 84000,
+    yearRange: [2019, 2024],
+    image: './images/cars/lamborghini-urus.jpg',
+  },
+  {
+    id: 'ferrari-458',
+    brand: 'Ferrari',
+    name: '458 Italia',
+    carClass: 'supercar',
+    basePrice: 88000,
+    yearRange: [2010, 2015],
+    image: './images/cars/ferrari-458.jpg',
+  },
+  {
+    id: 'lamborghini-huracan',
+    brand: 'Lamborghini',
+    name: 'Huracán',
+    carClass: 'supercar',
+    basePrice: 92000,
+    yearRange: [2015, 2023],
+    image: './images/cars/lamborghini-huracan.jpg',
+  },
+  {
+    id: 'ferrari-488',
+    brand: 'Ferrari',
+    name: '488 GTB',
+    carClass: 'supercar',
+    basePrice: 115000,
+    yearRange: [2016, 2020],
+    image: './images/cars/ferrari-488.jpg',
+  },
+  {
+    id: 'bugatti-veyron',
+    brand: 'Bugatti',
+    name: 'Veyron 16.4',
+    carClass: 'supercar',
+    basePrice: 180000,
+    yearRange: [2008, 2015],
+    image: './images/cars/bugatti-veyron.jpg',
+  },
 ];
 
 export const CAR_COLORS: CarColor[] = [
-  { hex: '#e11d48', name: 'Червоний Вайнвуд' },
+  { hex: '#e11d48', name: 'Червоний Рубін' },
   { hex: '#2563eb', name: 'Синій Сапфір' },
-  { hex: '#10b981', name: 'Смарагдовий Гроув' },
-  { hex: '#f59e0b', name: 'Таксі Голд' },
+  { hex: '#10b981', name: 'Смарагдовий Британець' },
+  { hex: '#f59e0b', name: 'Золотий Металік' },
   { hex: '#f8fafc', name: 'Перлинний Білий' },
-  { hex: '#334155', name: 'Графіт Лос-Сантос' },
-  { hex: '#9333ea', name: 'Фіолетовий Баллас' },
+  { hex: '#334155', name: 'Графіт Мокрий Асфальт' },
+  { hex: '#9333ea', name: 'Ультрафіолет' },
   { hex: '#18181b', name: 'Глянцевий Чорний' },
 ];
 
 export const SELLER_NAMES: Record<SellerType, string[]> = {
-  grandpa: ['Дід Петро з Вайнвуду', 'Микола Іванович', 'Пан Василь (пенсіонер)', 'Дядько Гриша'],
+  grandpa: ['Дід Петро з Печерська', 'Микола Іванович', 'Пан Василь (пенсіонер)', 'Дядько Гриша'],
   normal: ['Олег К.', 'Марина В.', 'Сергій Делівері', 'Віталій Авто', 'Ірина'],
   flipper: ['Макс Перекуп', 'Артур Автопідбір', 'Дімон Гараж', 'Слава СТО'],
   shady: ['Тихий Жора', 'Невідомий з порту', 'Сірий Кардинал', 'Коля Без Доків'],
@@ -69,13 +324,13 @@ export const OLX_TITLES_BY_SELLER: Record<SellerType, string[]> = {
   normal: [
     'Терміновий продаж, живий стан',
     'Хороша тачка, обслуговувалась вчасно',
-    'Продаю у звʼязку з переїздом у Ліберті-Сіті',
+    'Продаю у звʼязку з переїздом за кордон',
     'Доглянуте авто, вкладень не потребує',
   ],
   flipper: [
     'ІДЕАЛ! НЕ БИТА НЕ ФАРБОВАНА 100%',
     'Шок-ціна! Повна комплектація, сів і полетів',
-    'Свіжопригнана з Вайс-Сіті, без пробігу по ямах',
+    'Свіжопригнана з Європи, без пробігу по ямах',
     'Цукерочка, перший хто подивиться — забере!',
   ],
   shady: [
@@ -88,19 +343,19 @@ export const OLX_TITLES_BY_SELLER: Record<SellerType, string[]> = {
 
 export const OLX_DESCRIPTIONS_BY_SELLER: Record<SellerType, string[]> = {
   grandpa: [
-    'Тримав у сухому гаражі на Рокфорд-Гіллз. Мастило міняв щовесни. Посередникам та площадкам не турбувати!',
-    'Їздила бабуся на дачу раз на місяць. Салон не прокурений, пахне валерʼянкою та новою гумою.',
+    'Тримав у сухому підземному паркінгу. Мастило міняв щовесни. Посередникам та площадкам не турбувати!',
+    'Їздила бабуся на дачу раз на місяць. Салон не прокурений, шкіра як нова.',
   ],
   normal: [
-    'Всі розхідники поміняні тиждень тому. Є дрібні подряпини від парковки біля супермаркету, але їде бадьоро.',
+    'Всі розхідники поміняні тиждень тому. Є дрібні подряпини від парковки, але їде бадьоро.',
     'Потребує хіба що мийки після дощу. Реальному покупцю скину на каву та повний бак.',
   ],
   flipper: [
-    'Стан нового авто! Жодного підкрасу (прилад забув вдома). Пробіг чесний, відповідаю! Хто шукає халяву — гортайте далі.',
+    'Стан нового авто! Жодного підкрасу (товщиномір забув вдома). Пробіг чесний, відповідаю!',
     'Тільки після полірування та хімчистки. Усі зазори рівні, двигун шепоче. За такі гроші кращої не знайдете!',
   ],
   shady: [
-    'Машина вогонь, але документи десь у колишньої. Забираєте як є, на перевірки по базам часу немає. Розрахунок на місці.',
+    'Машина вогонь, але документи десь у колишньої. Забираєте як є, на перевірки по базах часу немає. Розрахунок на місці.',
     'Терміново потрібні гроші на адвоката. Номери можу зняти, VIN трохи затертий від часу. Писати тільки в чат.',
   ],
 };
@@ -110,20 +365,20 @@ export const SHADOW_TITLES: string[] = [
   'Замовлення: «забули» ключі біля казино',
   'Нічний улов: елітна парковка без камер',
   'Злив від механіка: тачка з відкритим гаражем',
-  'Гаряча позиція: кинута на узбіччі траси',
+  'Гаряча позиція: кинута на підземному паркінгу',
 ];
 
 export const SHADOW_DESCRIPTIONS: string[] = [
   'Маячок наче не активний, але краще довго не тримати в гаражі без перебивки VIN.',
   'Сигналізація стара, три піни на замку. Забираєш сьогодні — маржа твоя.',
-  'Власник полетів у Ліберті-Сіті на тиждень. Тачка чистий жир, але в орієнтуванні зʼявиться за пару годин.',
-  'Копи в цьому районі зараз ліниві, проте без зміни номерів на OLX краще не світити.',
+  'Власник полетів у Монако на тиждень. Тачка чистий жир, але в орієнтуванні зʼявиться за пару годин.',
+  'Охорона в цьому районі зараз лінива, проте без зміни номерів на OLX краще не світити.',
 ];
 
 export const BUYER_NAMES: Record<BuyerType, string[]> = {
   budget: ['Студент Тарас', 'Доставщик Льоха', 'Жора Економ', 'Таксист Степан'],
   normal: ['Олександр', 'Катерина', 'Богдан С.', 'Юрій Д.'],
-  collector: ['Мажор Денис', 'Колекціонер Влад', 'Бізнесмен Ігор', 'Бос з Вайнвуду'],
+  collector: ['Мажор Денис', 'Колекціонер Влад', 'Бізнесмен Ігор', 'Бос із Конча-Заспи'],
   undercover: ['«Дмитро» (Цивільний)', '«Павло» (Покупець без торгу)', '«Андрій» (Просить VIN)'],
 };
 
@@ -138,7 +393,7 @@ export const BUYER_MESSAGES: Record<BuyerType, string[]> = {
   ],
   collector: [
     'Цікавий екземпляр! Якщо стан відповідає опису — можу заплатити гідно.',
-    'Шукаю саме таку модель у колекцію. Моя пропозиція нижче.',
+    'Шукаю саме таку модель у гараж. Моя пропозиція нижче.',
   ],
   undercover: [
     'Готовий забрати без торгу прямо зараз! Можете показати техпаспорт і VIN на місці?',

@@ -23,7 +23,10 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
   const cursorRef = useRef(10);
 
   // Target zones per pin (tighter for harder cars)
-  const isHighTier = listing.car.carClass === 'sports' || listing.car.carClass === 'supercar';
+  const isHighTier =
+    listing.car.carClass === 'luxury' ||
+    listing.car.carClass === 'sports' ||
+    listing.car.carClass === 'supercar';
   const zoneWidth = isHighTier ? 20 : 26;
   const speed = isHighTier ? 1.85 : 1.35;
   const zones = [36, 52, 26];

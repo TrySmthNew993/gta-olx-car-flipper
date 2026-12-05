@@ -20,7 +20,7 @@ import type {
   SellTactic,
 } from './types';
 
-export const STORAGE_KEY = 'gta_olx_save_v1';
+export const STORAGE_KEY = 'gta_olx_save_v2';
 export const INSPECT_COST = 150;
 export const WASH_COST = 120;
 export const ROLLBACK_COST = 250;
@@ -91,8 +91,8 @@ export function createInitialState(): PlayerState {
     garageCapacity: 2,
     garage: [],
     playerListings: [],
-    olxListings: generateOlxListings(day, reputation, 9),
-    shadowListings: generateShadowListings(day, 4),
+    olxListings: generateOlxListings(day, reputation, 12),
+    shadowListings: generateShadowListings(day, 6),
     stats: {
       carsSold: 0,
       totalProfit: 0,
@@ -967,8 +967,8 @@ export function advanceDay(state: PlayerState): ActionResult {
     };
   });
 
-  const olxListings = generateOlxListings(nextDay, state.reputation, 9);
-  const shadowListings = generateShadowListings(nextDay, 4);
+  const olxListings = generateOlxListings(nextDay, state.reputation, 12);
+  const shadowListings = generateShadowListings(nextDay, 6);
 
   return {
     ok: true,

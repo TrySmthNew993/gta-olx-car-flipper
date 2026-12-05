@@ -42,7 +42,7 @@ export function generatePlate(): string {
   const l1 = letters[randInt(0, letters.length - 1)];
   const l2 = letters[randInt(0, letters.length - 1)];
   const num = randInt(1000, 9999);
-  const region = pick(['LS', 'BC', 'KA', 'SA']);
+  const region = pick(['AA', 'KA', 'BC', 'AE']);
   return `${region} ${num} ${l1}${l2}`;
 }
 
@@ -55,7 +55,7 @@ export function calculateMarketValue(car: CarInstance): number {
   const base = model ? model.basePrice : 10000;
 
   // Age modifier (newer years inside range are worth slightly more)
-  const midYear = model ? (model.yearRange[0] + model.yearRange[1]) / 2 : 2014;
+  const midYear = model ? (model.yearRange[0] + model.yearRange[1]) / 2 : 2016;
   const ageFactor = 1 + Math.max(-0.18, Math.min(0.22, (car.year - midYear) * 0.02));
 
   // Condition modifier: 100% -> 1.15x, 50% -> 0.72x, 20% -> 0.45x
@@ -82,8 +82,8 @@ export function calculateMarketValue(car: CarInstance): number {
 function allowedClassesForProgress(day: number, reputation: number): CarClass[] {
   const classes: CarClass[] = ['economy', 'sedan'];
   if (day >= 2 || reputation >= 3.3) classes.push('suv', 'muscle');
-  if (day >= 4 || reputation >= 3.8) classes.push('sports');
-  if (day >= 7 || reputation >= 4.2) classes.push('supercar');
+  if (day >= 3 || reputation >= 3.6) classes.push('sports');
+  if (day >= 4 || reputation >= 3.9) classes.push('luxury', 'supercar');
   return classes;
 }
 
@@ -109,6 +109,7 @@ function buildCarInstance(
     name: model.name,
     carClass: model.carClass,
     year,
+    image: model.image,
     colorHex: color.hex,
     colorName: color.name,
     plate: generatePlate(),
@@ -126,120 +127,160 @@ function buildCarInstance(
   };
 }
 
-export function generateOlxListings(day: number, reputation: number, count = 9): MarketListing[] {
-  const allowed = allowedClassesForProgress(day, reputation);
-  const pool = CAR_MODELS.filter((m) => allowed.includes(m.carClass));
-  const listings: MarketListing[] = [];
+function createOlxListingFromModel(model: CarModel): MarketListing {
+  const sellerRoll = Math.random();
+  let sellerType: SellerType = 'normal';
+  if (sellerRoll < 0.22) sellerType = 'grandpa';
+  else if (sellerRoll < 0.55) sellerType = 'normal';
+  else if (sellerRoll < 0.85) sellerType = 'flipper';
+  else sellerType = 'shady';
 
-  for (let i = 0; i < count; i++) {
-    const model = pick(pool.length > 0 ? pool : CAR_MODELS);
-    const sellerRoll = Math.random();
-    let sellerType: SellerType = 'normal';
-    if (sellerRoll < 0.22) sellerType = 'grandpa';
-    else if (sellerRoll < 0.55) sellerType = 'normal';
-    else if (sellerRoll < 0.85) sellerType = 'flipper';
-    else sellerType = 'shady';
+  const realMileage = randInt(25, 225) * 1000;
+  let displayedMileage = realMileage;
+  let mileageRolledBack = false;
+  let condition = randInt(52, 95);
+  let cleanliness = randInt(35, 95);
+  let isStolen = false;
 
-    const realMileage = randInt(38, 235) * 1000;
-    let displayedMileage = realMileage;
-    let mileageRolledBack = false;
-    let condition = randInt(52, 95);
-    let cleanliness = randInt(35, 95);
-    let isStolen = false;
-
-    if (sellerType === 'grandpa') {
-      condition = randInt(70, 96);
-      cleanliness = randInt(60, 95);
-    } else if (sellerType === 'flipper') {
-      cleanliness = randInt(82, 100);
-      condition = randInt(40, 82);
-      if (Math.random() < 0.45) {
-        displayedMileage = Math.round(realMileage * 0.55);
-        mileageRolledBack = true;
-      }
-    } else if (sellerType === 'shady') {
-      condition = randInt(38, 86);
-      cleanliness = randInt(25, 78);
-      if (Math.random() < 0.55) {
-        isStolen = true;
-      }
+  if (sellerType === 'grandpa') {
+    condition = randInt(70, 96);
+    cleanliness = randInt(60, 95);
+  } else if (sellerType === 'flipper') {
+    cleanliness = randInt(82, 100);
+    condition = randInt(40, 82);
+    if (Math.random() < 0.45) {
+      displayedMileage = Math.round(realMileage * 0.55);
+      mileageRolledBack = true;
     }
-
-    const car = buildCarInstance(model, {
-      isStolen,
-      condition,
-      cleanliness,
-      realMileage,
-      displayedMileage,
-      mileageRolledBack,
-    });
-
-    // Calculate seller asking price relative to fair value (with deals & overpriced traps)
-    const fairWithoutStolen = calculateMarketValue({ ...car, vinClean: true });
-    let multiplier = 1.0;
-    if (sellerType === 'grandpa') multiplier = randInt(76, 94) / 100; // Great deals
-    else if (sellerType === 'normal') multiplier = randInt(84, 106) / 100;
-    else if (sellerType === 'flipper') multiplier = randInt(96, 118) / 100;
-    else if (sellerType === 'shady') multiplier = randInt(55, 78) / 100;
-
-    const askingPrice = Math.max(600, roundPrice(fairWithoutStolen * multiplier));
-
-    listings.push({
-      id: generateUid('olx'),
-      car,
-      askingPrice,
-      sellerName: pick(SELLER_NAMES[sellerType]),
-      sellerType,
-      title: pick(OLX_TITLES_BY_SELLER[sellerType]),
-      description: pick(OLX_DESCRIPTIONS_BY_SELLER[sellerType]),
-      isTop: sellerType === 'flipper' && Math.random() < 0.5,
-      isShadow: false,
-      sold: false,
-    });
+  } else if (sellerType === 'shady') {
+    condition = randInt(38, 86);
+    cleanliness = randInt(25, 78);
+    if (Math.random() < 0.55) {
+      isStolen = true;
+    }
   }
 
+  const car = buildCarInstance(model, {
+    isStolen,
+    condition,
+    cleanliness,
+    realMileage,
+    displayedMileage,
+    mileageRolledBack,
+  });
+
+  const fairWithoutStolen = calculateMarketValue({ ...car, vinClean: true });
+  let multiplier = 1.0;
+  if (sellerType === 'grandpa') multiplier = randInt(76, 94) / 100;
+  else if (sellerType === 'normal') multiplier = randInt(84, 106) / 100;
+  else if (sellerType === 'flipper') multiplier = randInt(96, 118) / 100;
+  else if (sellerType === 'shady') multiplier = randInt(55, 78) / 100;
+
+  const askingPrice = Math.max(600, roundPrice(fairWithoutStolen * multiplier));
+
+  return {
+    id: generateUid('olx'),
+    car,
+    askingPrice,
+    sellerName: pick(SELLER_NAMES[sellerType]),
+    sellerType,
+    title: pick(OLX_TITLES_BY_SELLER[sellerType]),
+    description: pick(OLX_DESCRIPTIONS_BY_SELLER[sellerType]),
+    isTop: sellerType === 'flipper' && Math.random() < 0.5,
+    isShadow: false,
+    sold: false,
+  };
+}
+
+export function generateOlxListings(day: number, reputation: number, count = 12): MarketListing[] {
+  const starterPool = CAR_MODELS.filter((m) => m.carClass === 'economy' || m.carClass === 'sedan');
+  const aspirationalPool = CAR_MODELS.filter(
+    (m) => m.carClass === 'luxury' || m.carClass === 'supercar' || m.carClass === 'sports'
+  );
+  const allowed = allowedClassesForProgress(day, reputation);
+  const progressPool = CAR_MODELS.filter((m) => allowed.includes(m.carClass));
+
+  const chosenModels: CarModel[] = [];
+  // Guarantee at least 3 starter-friendly models & 3 aspirational luxury/supercar models
+  const starterNeeded = Math.min(3, count);
+  const aspirationalNeeded = Math.min(3, Math.max(0, count - starterNeeded));
+
+  for (let i = 0; i < starterNeeded; i++) {
+    chosenModels.push(pick(starterPool));
+  }
+  for (let i = 0; i < aspirationalNeeded; i++) {
+    chosenModels.push(pick(aspirationalPool));
+  }
+  while (chosenModels.length < count) {
+    chosenModels.push(pick(progressPool.length > 0 ? progressPool : CAR_MODELS));
+  }
+
+  const listings = chosenModels.map((model) => createOlxListingFromModel(model));
   // Sort TOP listings slightly higher
   return listings.sort((a, b) => Number(b.isTop) - Number(a.isTop));
 }
 
-export function generateShadowListings(day: number, count = 4): MarketListing[] {
-  // Shadow market offers juicy cars earlier!
-  const allowed: CarClass[] = ['economy', 'sedan', 'suv', 'muscle'];
-  if (day >= 2) allowed.push('sports');
-  if (day >= 4) allowed.push('supercar');
+function createShadowListingFromModel(model: CarModel, maxTipPrice?: number): MarketListing {
+  const realMileage = randInt(12, 125) * 1000;
+  const car = buildCarInstance(model, {
+    isStolen: true,
+    condition: randInt(58, 96),
+    cleanliness: randInt(40, 90),
+    realMileage,
+    displayedMileage: realMileage,
+    mileageRolledBack: false,
+    inspected: true,
+  });
 
-  const pool = CAR_MODELS.filter((m) => allowed.includes(m.carClass));
+  const cleanValue = calculateMarketValue({ ...car, vinClean: true });
+  let tipPrice = Math.max(300, roundPrice(cleanValue * (randInt(20, 34) / 100)));
+  if (maxTipPrice !== undefined) {
+    tipPrice = Math.min(tipPrice, maxTipPrice);
+  }
+
+  return {
+    id: generateUid('shadow'),
+    car,
+    askingPrice: tipPrice,
+    sellerName: pick(SELLER_NAMES.shady),
+    sellerType: 'shady',
+    title: pick(SHADOW_TITLES),
+    description: pick(SHADOW_DESCRIPTIONS),
+    isTop: false,
+    isShadow: true,
+    sold: false,
+  };
+}
+
+export function generateShadowListings(day: number, count = 6): MarketListing[] {
+  const starterShadowPool = CAR_MODELS.filter(
+    (m) => m.carClass === 'economy' || m.carClass === 'sedan'
+  );
+  const midShadowPool = CAR_MODELS.filter(
+    (m) => m.carClass === 'suv' || m.carClass === 'muscle' || m.carClass === 'sports'
+  );
+  const eliteShadowPool = CAR_MODELS.filter(
+    (m) => m.carClass === 'luxury' || m.carClass === 'supercar'
+  );
+
   const listings: MarketListing[] = [];
+  if (count >= 1) {
+    listings.push(createShadowListingFromModel(pick(starterShadowPool), 4500));
+  }
+  if (count >= 2) {
+    listings.push(createShadowListingFromModel(pick(midShadowPool)));
+  }
+  if (count >= 3) {
+    listings.push(createShadowListingFromModel(pick(eliteShadowPool)));
+  }
 
-  for (let i = 0; i < count; i++) {
-    const model = pick(pool);
-    const realMileage = randInt(15, 130) * 1000;
-    const car = buildCarInstance(model, {
-      isStolen: true,
-      condition: randInt(58, 96),
-      cleanliness: randInt(40, 90),
-      realMileage,
-      displayedMileage: realMileage,
-      mileageRolledBack: false,
-      inspected: true, // You know what you're stealing from the shadow lead
-    });
+  const fullPool =
+    day >= 2
+      ? [...starterShadowPool, ...midShadowPool, ...eliteShadowPool]
+      : [...starterShadowPool, ...midShadowPool, ...eliteShadowPool];
 
-    const cleanValue = calculateMarketValue({ ...car, vinClean: true });
-    // Cost of the shadow tip / lockpick tools / spotter fee (20% - 35% of clean value)
-    const tipPrice = Math.max(300, roundPrice(cleanValue * (randInt(20, 35) / 100)));
-
-    listings.push({
-      id: generateUid('shadow'),
-      car,
-      askingPrice: tipPrice,
-      sellerName: pick(SELLER_NAMES.shady),
-      sellerType: 'shady',
-      title: pick(SHADOW_TITLES),
-      description: pick(SHADOW_DESCRIPTIONS),
-      isTop: false,
-      isShadow: true,
-      sold: false,
-    });
+  while (listings.length < count) {
+    listings.push(createShadowListingFromModel(pick(fullPool)));
   }
 
   return listings;
@@ -253,18 +294,16 @@ export function generateOffersForListing(
   const fairValue = calculateMarketValue({ ...car, vinClean: true });
   const priceRatio = listing.askingPrice / Math.max(1, fairValue);
 
-  // Too overpriced? Fewer offers
   let offerCount = listing.isTop ? randInt(2, 3) : randInt(1, 2);
   if (priceRatio > 1.38) offerCount = Math.random() < 0.4 ? 1 : 0;
 
-  const repBonus = (reputation - 3.0) * 0.04; // -0.08 to +0.08
+  const repBonus = (reputation - 3.0) * 0.04;
   const offers: BuyerOffer[] = [];
 
   for (let i = 0; i < offerCount; i++) {
     let buyerType: BuyerType = 'normal';
     const roll = Math.random();
 
-    // If the car is stolen and VIN is NOT forged, significant chance of undercover cop!
     if (car.isStolen && !car.vinClean && roll < 0.38) {
       buyerType = 'undercover';
     } else if (roll < 0.35) {
@@ -279,7 +318,7 @@ export function generateOffersForListing(
     if (buyerType === 'budget') offerFactor = randInt(72, 86) / 100;
     else if (buyerType === 'normal') offerFactor = randInt(86, 98) / 100;
     else if (buyerType === 'collector') offerFactor = randInt(96, 112) / 100;
-    else if (buyerType === 'undercover') offerFactor = 1.0; // Pays full asking price without haggling!
+    else if (buyerType === 'undercover') offerFactor = 1.0;
 
     const targetOffer =
       buyerType === 'undercover'
