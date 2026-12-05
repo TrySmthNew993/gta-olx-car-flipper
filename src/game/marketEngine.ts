@@ -1,0 +1,993 @@
+import { CAR_COLORS } from './catalog';
+import {
+  calculateMarketValue,
+  generateOffersForListing,
+  generateOlxListings,
+  generateShadowListings,
+  generateUid,
+  roundPrice,
+} from './carGenerator';
+import type {
+  ActionResult,
+  BuyerOffer,
+  BuyTactic,
+  CarColor,
+  CarInstance,
+  GameLogEntry,
+  MarketListing,
+  NegotiationResponse,
+  PlayerState,
+  SellTactic,
+} from './types';
+
+export const STORAGE_KEY = 'gta_olx_save_v1';
+export const INSPECT_COST = 150;
+export const WASH_COST = 120;
+export const ROLLBACK_COST = 250;
+export const TOP_LISTING_COST = 300;
+export const REPAINT_COST = 400;
+
+export function getGarageUpgradeCost(currentCapacity: number): number | null {
+  if (currentCapacity === 2) return 4500;
+  if (currentCapacity === 4) return 11000;
+  if (currentCapacity === 6) return 22000;
+  return null;
+}
+
+export function getRepairCost(car: CarInstance): number {
+  if (car.condition >= 100) return 0;
+  const fairBase = calculateMarketValue({ ...car, condition: 100, vinClean: true });
+  const missingRatio = (100 - car.condition) / 100;
+  return Math.max(150, roundPrice(fairBase * missingRatio * 0.28));
+}
+
+export function getTuningCost(car: CarInstance): number {
+  if (car.tuningLevel >= 3) return 0;
+  const fairBase = calculateMarketValue({ ...car, tuningLevel: 0, vinClean: true });
+  return Math.max(350, roundPrice(fairBase * (0.08 + car.tuningLevel * 0.04)));
+}
+
+export function getForgeVinCost(car: CarInstance): number {
+  const fairBase = calculateMarketValue({ ...car, vinClean: true });
+  return Math.max(400, roundPrice(fairBase * 0.16));
+}
+
+export function getBribeCost(heat: number): number {
+  return Math.max(400, roundPrice(heat * 35));
+}
+
+export function getPoliceStars(heat: number): number {
+  if (heat <= 0) return 0;
+  if (heat < 20) return 1;
+  if (heat < 40) return 2;
+  if (heat < 60) return 3;
+  if (heat < 80) return 4;
+  return 5;
+}
+
+function appendLog(
+  logs: GameLogEntry[],
+  day: number,
+  type: GameLogEntry['type'],
+  text: string
+): GameLogEntry[] {
+  const entry: GameLogEntry = {
+    id: generateUid('log'),
+    day,
+    type,
+    text,
+  };
+  return [entry, ...logs].slice(0, 60);
+}
+
+export function createInitialState(): PlayerState {
+  const day = 1;
+  const reputation = 3.5;
+  return {
+    money: 6500,
+    day,
+    reputation,
+    policeHeat: 0,
+    garageCapacity: 2,
+    garage: [],
+    playerListings: [],
+    olxListings: generateOlxListings(day, reputation, 9),
+    shadowListings: generateShadowListings(day, 4),
+    stats: {
+      carsSold: 0,
+      totalProfit: 0,
+      stolenSold: 0,
+      raidsSurvived: 0,
+    },
+    historyLog: [
+      {
+        id: generateUid('log'),
+        day: 1,
+        type: 'info',
+        text: 'Ласкаво просимо в «АвтоПерекуп: Тіньовий OLX»! У вас $6,500 та гараж на 2 авто.',
+      },
+    ],
+  };
+}
+
+export function inspectOlxListing(state: PlayerState, listingId: string): ActionResult {
+  if (state.money < INSPECT_COST) {
+    return { state, ok: false, message: `Недостатньо коштів для огляду ($${INSPECT_COST}).`, eventType: 'warning' };
+  }
+
+  const listing = state.olxListings.find((l) => l.id === listingId);
+  if (!listing) {
+    return { state, ok: false, message: 'Оголошення не знайдено.', eventType: 'warning' };
+  }
+  if (listing.car.inspected) {
+    return { state, ok: false, message: 'Це авто вже перевірено по базі та на СТО.', eventType: 'info' };
+  }
+
+  const updatedListings = state.olxListings.map((l) =>
+    l.id === listingId ? { ...l, car: { ...l.car, inspected: true } } : l
+  );
+
+  const car = listing.car;
+  const alerts: string[] = [];
+  if (car.isStolen) alerts.push('УВАГА: авто в базі розшуку!');
+  if (car.mileageRolledBack) alerts.push(`скручений пробіг (реальний ${car.realMileage.toLocaleString()} км)`);
+  if (car.condition < 55) alerts.push(`приховані пошкодження (стан ${car.condition}%)`);
+
+  const summary =
+    alerts.length > 0
+      ? `Перевірка ${car.brand} ${car.name}: виявлено ${alerts.join(', ')}.`
+      : `Перевірка ${car.brand} ${car.name}: документи чисті, стан ${car.condition}%.`;
+
+  return {
+    ok: true,
+    message: summary,
+    eventType: car.isStolen ? 'danger' : alerts.length > 0 ? 'warning' : 'info',
+    state: {
+      ...state,
+      money: state.money - INSPECT_COST,
+      olxListings: updatedListings,
+      historyLog: appendLog(state.historyLog, state.day, car.isStolen ? 'warning' : 'info', summary),
+    },
+  };
+}
+
+export function evaluateBuyNegotiation(
+  listing: MarketListing,
+  currentOffer: number,
+  currentPatience: number,
+  tactic: BuyTactic,
+  proposedPrice?: number
+): NegotiationResponse {
+  const minFloorMultiplier =
+    listing.sellerType === 'grandpa'
+      ? 0.80
+      : listing.sellerType === 'normal'
+      ? 0.83
+      : listing.sellerType === 'flipper'
+      ? 0.90
+      : 0.78;
+  const sellerMinPrice = roundPrice(listing.askingPrice * minFloorMultiplier);
+
+  if (tactic === 'polite') {
+    const target = proposedPrice ? roundPrice(proposedPrice) : roundPrice(currentOffer * 0.92);
+    if (target >= sellerMinPrice) {
+      return {
+        accepted: true,
+        rejected: false,
+        newPrice: target,
+        newPatience: currentPatience,
+        reply: `Добре, ви ввічлива людина. За $${target.toLocaleString()} забирайте!`,
+      };
+    }
+    const counter = roundPrice((currentOffer + sellerMinPrice) / 2);
+    const nextPatience = Math.max(0, currentPatience - 14);
+    if (nextPatience <= 0) {
+      return {
+        accepted: false,
+        rejected: true,
+        newPrice: currentOffer,
+        newPatience: 0,
+        reply: 'Вибачте, але за такі гроші я краще сам буду їздити. Угоду скасовано.',
+      };
+    }
+    return {
+      accepted: false,
+      rejected: false,
+      newPrice: counter,
+      newPatience: nextPatience,
+      reply: `Та ні, $${target.toLocaleString()} — замало. Давайте хоча б $${counter.toLocaleString()}?`,
+    };
+  }
+
+  if (tactic === 'nitpick') {
+    const drop = Math.max(100, roundPrice(listing.askingPrice * 0.08));
+    const nextPrice = Math.max(sellerMinPrice, roundPrice(currentOffer - drop));
+    const nextPatience = Math.max(0, currentPatience - 22);
+    if (nextPatience <= 0) {
+      return {
+        accepted: false,
+        rejected: true,
+        newPrice: currentOffer,
+        newPatience: 0,
+        reply: 'Ідіть шукайте ідеал в автосалоні! Більше не продаю вам.',
+      };
+    }
+    if (nextPrice <= sellerMinPrice && Math.random() < 0.65) {
+      return {
+        accepted: true,
+        rejected: false,
+        newPrice: nextPrice,
+        newPatience: nextPatience,
+        reply: `Ох, бачу ви з прибором прийшли... Гаразд, забирайте за $${nextPrice.toLocaleString()}.`,
+      };
+    }
+    return {
+      accepted: false,
+      rejected: false,
+      newPrice: nextPrice,
+      newPatience: nextPatience,
+      reply: `Ну добре, є нюанси по кузову. Скидаю до $${nextPrice.toLocaleString()}, і це майже межа.`,
+    };
+  }
+
+  if (tactic === 'cash_now') {
+    const quickPrice = roundPrice(currentOffer * 0.90);
+    if (quickPrice >= sellerMinPrice * 0.96) {
+      return {
+        accepted: true,
+        rejected: false,
+        newPrice: quickPrice,
+        newPatience: currentPatience,
+        reply: `Готівка прямо зараз — це аргумент! Домовились на $${quickPrice.toLocaleString()}.`,
+      };
+    }
+    const nextPatience = Math.max(0, currentPatience - 18);
+    if (nextPatience <= 0) {
+      return {
+        accepted: false,
+        rejected: true,
+        newPrice: currentOffer,
+        newPatience: 0,
+        reply: 'Гроші люблять тишу, але не нахабство. До побачення.',
+      };
+    }
+    const counter = roundPrice(Math.max(sellerMinPrice, currentOffer * 0.94));
+    return {
+      accepted: false,
+      rejected: false,
+      newPrice: counter,
+      newPatience: nextPatience,
+      reply: `Якщо реально сьогодні приїдете з кешем — віддам за $${counter.toLocaleString()}.`,
+    };
+  }
+
+  // lowball
+  const aggressiveTarget = proposedPrice ? roundPrice(proposedPrice) : roundPrice(currentOffer * 0.72);
+  if (aggressiveTarget >= sellerMinPrice) {
+    return {
+      accepted: true,
+      rejected: false,
+      newPrice: aggressiveTarget,
+      newPatience: currentPatience,
+      reply: `Жорстко торгуєтесь, але мені терміново треба гроші. Забирайте за $${aggressiveTarget.toLocaleString()}.`,
+    };
+  }
+  const nextPatience = Math.max(0, currentPatience - 38);
+  if (nextPatience <= 0) {
+    return {
+      accepted: false,
+      rejected: true,
+      newPrice: currentOffer,
+      newPatience: 0,
+      reply: 'Заберуть перекупи, але не за копійки! Чорний список.',
+    };
+  }
+  return {
+    accepted: false,
+    rejected: false,
+    newPrice: roundPrice(currentOffer * 0.95),
+    newPatience: nextPatience,
+    reply: `Ви жартуєте? $${aggressiveTarget.toLocaleString()}?! Моя ціна $${roundPrice(currentOffer * 0.95).toLocaleString()}.`,
+  };
+}
+
+export function buyOlxCar(
+  state: PlayerState,
+  listingId: string,
+  agreedPrice: number
+): ActionResult {
+  if (state.garage.length >= state.garageCapacity) {
+    return {
+      state,
+      ok: false,
+      message: 'Гараж переповнений! Продайте авто або розширте гараж.',
+      eventType: 'warning',
+    };
+  }
+  if (state.money < agreedPrice) {
+    return {
+      state,
+      ok: false,
+      message: `Не вистачає грошей! Потрібно $${agreedPrice.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+
+  const listing = state.olxListings.find((l) => l.id === listingId && !l.sold);
+  if (!listing) {
+    return { state, ok: false, message: 'Авто вже продано або знято з публікації.', eventType: 'warning' };
+  }
+
+  const boughtCar: CarInstance = {
+    ...listing.car,
+    purchasePrice: agreedPrice,
+    daysHeld: 0,
+  };
+
+  const logMsg = `Куплено ${boughtCar.brand} ${boughtCar.name} (${boughtCar.year}) на OLX за $${agreedPrice.toLocaleString()}.`;
+
+  return {
+    ok: true,
+    message: logMsg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - agreedPrice,
+      garage: [...state.garage, boughtCar],
+      olxListings: state.olxListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+      historyLog: appendLog(state.historyLog, state.day, 'info', logMsg),
+    },
+  };
+}
+
+export function acquireShadowCar(
+  state: PlayerState,
+  listingId: string,
+  success: boolean
+): ActionResult {
+  const listing = state.shadowListings.find((l) => l.id === listingId && !l.sold);
+  if (!listing) {
+    return { state, ok: false, message: 'Тіньова наводка вже неактуальна.', eventType: 'warning' };
+  }
+
+  if (!success) {
+    const heatGain = 15;
+    const nextHeat = Math.min(100, state.policeHeat + heatGain);
+    const msg = `Сигналізація спрацювала! Довелось тікати без ${listing.car.brand} ${listing.car.name} (+${heatGain} розшуку).`;
+    return {
+      ok: false,
+      message: msg,
+      eventType: 'danger',
+      state: {
+        ...state,
+        policeHeat: nextHeat,
+        shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
+      },
+    };
+  }
+
+  if (state.garage.length >= state.garageCapacity) {
+    return {
+      state,
+      ok: false,
+      message: 'Гараж переповнений! Звільніть місце перед перегоном.',
+      eventType: 'warning',
+    };
+  }
+
+  if (state.money < listing.askingPrice) {
+    return {
+      state,
+      ok: false,
+      message: `Не вистачає $${listing.askingPrice.toLocaleString()} на наводку та спорядження.`,
+      eventType: 'warning',
+    };
+  }
+
+  const heatGain = 10;
+  const nextHeat = Math.min(100, state.policeHeat + heatGain);
+  const stolenCar: CarInstance = {
+    ...listing.car,
+    purchasePrice: listing.askingPrice,
+    daysHeld: 0,
+  };
+  const msg = `Успішний перегін! ${stolenCar.brand} ${stolenCar.name} вже у вашому гаражі (+${heatGain} розшуку). Не забудьте про VIN!`;
+
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'warning',
+    state: {
+      ...state,
+      money: state.money - listing.askingPrice,
+      policeHeat: nextHeat,
+      garage: [...state.garage, stolenCar],
+      shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+      historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
+    },
+  };
+}
+
+function updateGarageCar(
+  state: PlayerState,
+  carId: string,
+  updater: (car: CarInstance) => CarInstance
+): CarInstance[] {
+  return state.garage.map((c) => (c.id === carId ? updater(c) : c));
+}
+
+export function washCar(state: PlayerState, carId: string): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (car.cleanliness >= 100) return { state, ok: false, message: 'Авто вже блищить!' };
+  if (state.money < WASH_COST) {
+    return { state, ok: false, message: `Потрібно $${WASH_COST} для мийки та полірування.`, eventType: 'warning' };
+  }
+
+  const msg = `Мийка та хімчистка ${car.brand} ${car.name} завершена (-$${WASH_COST}).`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: state.money - WASH_COST,
+      garage: updateGarageCar(state, carId, (c) => ({ ...c, cleanliness: 100 })),
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function repairCar(state: PlayerState, carId: string): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (car.condition >= 100) return { state, ok: false, message: 'Двигун і кузов вже в ідеалі!' };
+
+  const cost = getRepairCost(car);
+  if (state.money < cost) {
+    return { state, ok: false, message: `На ремонт потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
+  }
+
+  const msg = `Капітальний ремонт ${car.brand} ${car.name} виконано за $${cost.toLocaleString()}.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: state.money - cost,
+      garage: updateGarageCar(state, carId, (c) => ({ ...c, condition: 100 })),
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function tuneCar(state: PlayerState, carId: string): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (car.tuningLevel >= 3) return { state, ok: false, message: 'Досягнуто максимального рівня тюнінгу!' };
+
+  const cost = getTuningCost(car);
+  if (state.money < cost) {
+    return { state, ok: false, message: `На тюнінг потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
+  }
+
+  const nextLevel = car.tuningLevel + 1;
+  const msg = `Встановлено тюнінг Stage ${nextLevel} на ${car.brand} ${car.name} (-$${cost.toLocaleString()}).`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - cost,
+      garage: updateGarageCar(state, carId, (c) => ({ ...c, tuningLevel: nextLevel })),
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function repaintCar(state: PlayerState, carId: string, color?: CarColor): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (state.money < REPAINT_COST) {
+    return { state, ok: false, message: `Перефарбування коштує $${REPAINT_COST}.`, eventType: 'warning' };
+  }
+
+  const alternatives = CAR_COLORS.filter((c) => c.hex !== car.colorHex);
+  const nextColor = color ?? alternatives[Math.floor(Math.random() * alternatives.length)];
+  const heatReduction = car.isStolen && !car.vinClean ? 5 : 2;
+  const nextHeat = Math.max(0, state.policeHeat - heatReduction);
+
+  const msg = `${car.brand} ${car.name} перефарбовано у «${nextColor.name}» (-$${REPAINT_COST}, -${heatReduction} розшуку).`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: state.money - REPAINT_COST,
+      policeHeat: nextHeat,
+      garage: updateGarageCar(state, carId, (c) => ({
+        ...c,
+        colorHex: nextColor.hex,
+        colorName: nextColor.name,
+        cleanliness: Math.max(c.cleanliness, 85),
+      })),
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function rollbackMileage(state: PlayerState, carId: string): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (car.mileageRolledBack) {
+    return { state, ok: false, message: 'Пробіг вже скручено! Сильніше палитись не можна.' };
+  }
+  if (state.money < ROLLBACK_COST) {
+    return { state, ok: false, message: `Скрутка пробігу коштує $${ROLLBACK_COST}.`, eventType: 'warning' };
+  }
+
+  const newDisplayed = Math.max(12000, Math.round((car.displayedMileage * 0.6) / 1000) * 1000);
+  const msg = `Скручено одометр на ${car.brand} ${car.name}: ${car.displayedMileage.toLocaleString()} → ${newDisplayed.toLocaleString()} км.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'warning',
+    state: {
+      ...state,
+      money: state.money - ROLLBACK_COST,
+      garage: updateGarageCar(state, carId, (c) => ({
+        ...c,
+        displayedMileage: newDisplayed,
+        mileageRolledBack: true,
+      })),
+      historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
+    },
+  };
+}
+
+export function forgeVin(state: PlayerState, carId: string): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (!car.isStolen || car.vinClean) {
+    return { state, ok: false, message: 'Цьому авто не потрібна перебивка VIN.' };
+  }
+
+  const cost = getForgeVinCost(car);
+  if (state.money < cost) {
+    return { state, ok: false, message: `Перебивка VIN коштує $${cost.toLocaleString()}.`, eventType: 'warning' };
+  }
+
+  const nextHeat = Math.min(100, state.policeHeat + 8);
+  const msg = `VIN та номери ${car.brand} ${car.name} перебито за $${cost.toLocaleString()}! Тепер по базах авто чисте (+8 розшуку за контакти).`;
+
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'warning',
+    state: {
+      ...state,
+      money: state.money - cost,
+      policeHeat: nextHeat,
+      garage: updateGarageCar(state, carId, (c) => ({
+        ...c,
+        vinClean: true,
+        plate: `LS ${Math.floor(1000 + Math.random() * 8999)} OK`,
+      })),
+      historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
+    },
+  };
+}
+
+export function upgradeGarage(state: PlayerState): ActionResult {
+  const cost = getGarageUpgradeCost(state.garageCapacity);
+  if (cost === null) {
+    return { state, ok: false, message: 'Гараж вже розширено до максимуму (8 місць).' };
+  }
+  if (state.money < cost) {
+    return { state, ok: false, message: `Для розширення гаража потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
+  }
+
+  const nextCapacity = state.garageCapacity + 2;
+  const msg = `Гараж розширено до ${nextCapacity} паркомісць (-$${cost.toLocaleString()})!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - cost,
+      garageCapacity: nextCapacity,
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function listCarOnOlx(
+  state: PlayerState,
+  carId: string,
+  askingPrice: number,
+  isTop: boolean
+): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
+  if (state.playerListings.some((l) => l.carId === carId)) {
+    return { state, ok: false, message: 'Це авто вже виставлено на OLX.' };
+  }
+
+  const topFee = isTop ? TOP_LISTING_COST : 0;
+  if (state.money < topFee) {
+    return { state, ok: false, message: `Недостатньо грошей для ТОП-оголошення ($${TOP_LISTING_COST}).`, eventType: 'warning' };
+  }
+
+  const cleanAsking = Math.max(400, roundPrice(askingPrice));
+  const newListing = {
+    carId,
+    askingPrice: cleanAsking,
+    isTop,
+    daysListed: 0,
+    offers: [] as BuyerOffer[],
+  };
+  const immediateOffers = generateOffersForListing(car, newListing, state.reputation);
+  newListing.offers = immediateOffers;
+
+  const msg = `Виставлено ${car.brand} ${car.name} на OLX за $${cleanAsking.toLocaleString()}${isTop ? ' (ТОП)' : ''}.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: state.money - topFee,
+      playerListings: [...state.playerListings, newListing],
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function unlistCarFromOlx(state: PlayerState, carId: string): PlayerState {
+  return {
+    ...state,
+    playerListings: state.playerListings.filter((l) => l.carId !== carId),
+  };
+}
+
+export function evaluateSellNegotiation(
+  car: CarInstance,
+  askingPrice: number,
+  offer: BuyerOffer,
+  tactic: SellTactic
+): NegotiationResponse {
+  if (offer.buyerType === 'undercover') {
+    return {
+      accepted: true,
+      rejected: false,
+      newPrice: offer.offerPrice,
+      newPatience: 100,
+      reply: 'Супер! Готовий зустрітись та закрити угоду прямо зараз.',
+    };
+  }
+
+  const fairValue = calculateMarketValue({ ...car, vinClean: true });
+  const ceilingMultiplier =
+    offer.buyerType === 'collector' ? 1.15 : offer.buyerType === 'normal' ? 1.03 : 0.90;
+  const maxBuyerPrice = roundPrice(Math.min(askingPrice * 1.05, fairValue * ceilingMultiplier));
+
+  if (tactic === 'firm') {
+    if (askingPrice <= maxBuyerPrice) {
+      return {
+        accepted: true,
+        rejected: false,
+        newPrice: askingPrice,
+        newPatience: offer.patience,
+        reply: `Ви переконливі. Забираю за вашою ціною $${askingPrice.toLocaleString()}!`,
+      };
+    }
+    const nextPatience = Math.max(0, offer.patience - 30);
+    if (nextPatience <= 0) {
+      return {
+        accepted: false,
+        rejected: true,
+        newPrice: offer.offerPrice,
+        newPatience: 0,
+        reply: 'Дуже дорого, пошукаю інший варіант на OLX.',
+      };
+    }
+    const bumped = roundPrice(Math.min(maxBuyerPrice, (offer.offerPrice + askingPrice) / 2));
+    return {
+      accepted: false,
+      rejected: false,
+      newPrice: bumped,
+      newPatience: nextPatience,
+      reply: `Останнє слово — можу підняти до $${bumped.toLocaleString()}.`,
+    };
+  }
+
+  if (tactic === 'meet_half') {
+    const mid = roundPrice((offer.offerPrice + askingPrice) / 2);
+    if (mid <= maxBuyerPrice) {
+      return {
+        accepted: true,
+        rejected: false,
+        newPrice: mid,
+        newPatience: offer.patience,
+        reply: `Компроміс влаштовує! Забираю за $${mid.toLocaleString()}.`,
+      };
+    }
+    const nextPatience = Math.max(0, offer.patience - 16);
+    if (nextPatience <= 0) {
+      return {
+        accepted: false,
+        rejected: true,
+        newPrice: offer.offerPrice,
+        newPatience: 0,
+        reply: 'Все одно за межами мого бюджету. Па!',
+      };
+    }
+    const bumped = roundPrice(Math.min(maxBuyerPrice, offer.offerPrice * 1.04));
+    return {
+      accepted: false,
+      rejected: false,
+      newPrice: bumped,
+      newPatience: nextPatience,
+      reply: `Давайте ще трохи вниз. $${bumped.toLocaleString()} — більше не потягну.`,
+    };
+  }
+
+  if (tactic === 'sweet_talk') {
+    const target = roundPrice(Math.min(askingPrice, offer.offerPrice * 1.08));
+    if (target <= maxBuyerPrice && Math.random() < 0.78) {
+      return {
+        accepted: true,
+        rejected: false,
+        newPrice: target,
+        newPatience: offer.patience,
+        reply: `Тачка реально вогонь після такого опису! Беру за $${target.toLocaleString()}.`,
+      };
+    }
+    const nextPatience = Math.max(0, offer.patience - 12);
+    if (nextPatience <= 0) {
+      return {
+        accepted: false,
+        rejected: true,
+        newPrice: offer.offerPrice,
+        newPatience: 0,
+        reply: 'Красиві слова, але бюджет є бюджет. Відмовляюсь.',
+      };
+    }
+    return {
+      accepted: false,
+      rejected: false,
+      newPrice: roundPrice(Math.min(maxBuyerPrice, offer.offerPrice * 1.05)),
+      newPatience: nextPatience,
+      reply: `Звучить класно! Підкину ще трохи — $${roundPrice(Math.min(maxBuyerPrice, offer.offerPrice * 1.05)).toLocaleString()}.`,
+    };
+  }
+
+  // pressure
+  const pushPrice = roundPrice(offer.offerPrice * 1.11);
+  if (pushPrice <= maxBuyerPrice && Math.random() < 0.55) {
+    return {
+      accepted: true,
+      rejected: false,
+      newPrice: pushPrice,
+      newPatience: offer.patience,
+      reply: `Окей, не хочу втратити тачку! Беру за $${pushPrice.toLocaleString()}.`,
+    };
+  }
+  const nextPatience = Math.max(0, offer.patience - 36);
+  if (nextPatience <= 0) {
+    return {
+      accepted: false,
+      rejected: true,
+      newPrice: offer.offerPrice,
+      newPatience: 0,
+      reply: 'Такий пресинг мені не підходить. Шукайте іншого лоха!',
+    };
+  }
+  return {
+    accepted: false,
+    rejected: false,
+    newPrice: offer.offerPrice,
+    newPatience: nextPatience,
+    reply: `Не тисніть на мене, я можу просто взяти інше авто. Ціна $${offer.offerPrice.toLocaleString()}.`,
+  };
+}
+
+export function completeSale(
+  state: PlayerState,
+  carId: string,
+  offerId: string,
+  finalPrice: number
+): ActionResult {
+  const car = state.garage.find((c) => c.id === carId);
+  const listing = state.playerListings.find((l) => l.carId === carId);
+  const offer = listing?.offers.find((o) => o.id === offerId);
+
+  if (!car || !listing || !offer) {
+    return { state, ok: false, message: 'Угода більше недійсна.', eventType: 'warning' };
+  }
+
+  // Undercover cop sting on uncleaned stolen car!
+  if (offer.buyerType === 'undercover' && car.isStolen && !car.vinClean) {
+    const fine = Math.min(state.money, Math.max(800, roundPrice(finalPrice * 0.25)));
+    const nextHeat = Math.min(100, state.policeHeat + 25);
+    const nextRep = Math.max(1.0, Number((state.reputation - 0.5).toFixed(2)));
+    const msg = `ПІДСТАВА КОПІВ! Покупець «${offer.buyerName}» виявився детективом. ${car.brand} ${car.name} конфісковано, штраф $${fine.toLocaleString()}!`;
+
+    return {
+      ok: false,
+      message: msg,
+      eventType: 'danger',
+      state: {
+        ...state,
+        money: Math.max(0, state.money - fine),
+        policeHeat: nextHeat,
+        reputation: nextRep,
+        garage: state.garage.filter((c) => c.id !== carId),
+        playerListings: state.playerListings.filter((l) => l.carId !== carId),
+        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
+      },
+    };
+  }
+
+  // Successful sale
+  const profit = finalPrice - car.purchasePrice;
+  let repDelta = profit > 0 ? 0.12 : 0.04;
+  let extraWarning = '';
+
+  // Check if buyer catches rolled-back mileage later
+  if (car.mileageRolledBack && Math.random() < 0.45) {
+    repDelta = -0.35;
+    extraWarning = ' Але покупець виявив скручений пробіг і залишив гнівний відгук (-0.35★)!';
+  }
+
+  // Selling uncleaned stolen car to a regular buyer still raises heat
+  const heatDelta = car.isStolen && !car.vinClean ? 12 : 0;
+  const nextHeat = Math.min(100, state.policeHeat + heatDelta);
+  const nextRep = Math.max(1.0, Math.min(5.0, Number((state.reputation + repDelta).toFixed(2))));
+
+  const msg = `Продано ${car.brand} ${car.name} за $${finalPrice.toLocaleString()} (профіт ${
+    profit >= 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`
+  }).${extraWarning}`;
+
+  return {
+    ok: true,
+    message: msg,
+    eventType: extraWarning ? 'warning' : 'profit',
+    state: {
+      ...state,
+      money: state.money + finalPrice,
+      reputation: nextRep,
+      policeHeat: nextHeat,
+      garage: state.garage.filter((c) => c.id !== carId),
+      playerListings: state.playerListings.filter((l) => l.carId !== carId),
+      stats: {
+        ...state.stats,
+        carsSold: state.stats.carsSold + 1,
+        totalProfit: state.stats.totalProfit + profit,
+        stolenSold: state.stats.stolenSold + (car.isStolen ? 1 : 0),
+      },
+      historyLog: appendLog(state.historyLog, state.day, extraWarning ? 'warning' : 'profit', msg),
+    },
+  };
+}
+
+export function rejectBuyerOffer(state: PlayerState, carId: string, offerId: string): PlayerState {
+  return {
+    ...state,
+    playerListings: state.playerListings.map((l) =>
+      l.carId === carId
+        ? { ...l, offers: l.offers.filter((o) => o.id !== offerId) }
+        : l
+    ),
+  };
+}
+
+export function bribePolice(state: PlayerState): ActionResult {
+  if (state.policeHeat <= 0) {
+    return { state, ok: false, message: 'Поліція вами зараз не цікавиться.' };
+  }
+  const cost = getBribeCost(state.policeHeat);
+  if (state.money < cost) {
+    return { state, ok: false, message: `Для вирішення питання з копами потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
+  }
+
+  const nextHeat = Math.max(0, state.policeHeat - 38);
+  const msg = `Звʼязки спрацювали: хабар $${cost.toLocaleString()} збив рівень розшуку до ${nextHeat}%.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: state.money - cost,
+      policeHeat: nextHeat,
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function advanceDay(state: PlayerState): ActionResult {
+  const nextDay = state.day + 1;
+  let logs = [...state.historyLog];
+  let money = state.money;
+  let garage = state.garage.map((c) => ({ ...c, daysHeld: c.daysHeld + 1 }));
+  let playerListings = [...state.playerListings];
+  let raidsSurvived = state.stats.raidsSurvived;
+
+  // Heat changes: uncleaned stolen cars increase heat, clean garage cools down heat naturally
+  const hotCars = garage.filter((c) => c.isStolen && !c.vinClean);
+  let nextHeat =
+    hotCars.length > 0
+      ? Math.min(100, state.policeHeat + hotCars.length * 6)
+      : Math.max(0, state.policeHeat - 8);
+
+  let dayAlert = `Настав День ${nextDay}. Стрічку OLX та тіньовий чат оновлено.`;
+  let eventType: ActionResult['eventType'] = 'info';
+
+  // Police Raid check when heat >= 60
+  if (nextHeat >= 60 && Math.random() < (nextHeat - 40) / 100) {
+    if (hotCars.length > 0) {
+      const target = hotCars[0];
+      const fine = Math.min(money, 1200);
+      money = Math.max(0, money - fine);
+      garage = garage.filter((c) => c.id !== target.id);
+      playerListings = playerListings.filter((l) => l.carId !== target.id);
+      nextHeat = Math.max(15, nextHeat - 35);
+      dayAlert = `ОБЛАВА НА ГАРАЖ! Поліція знайшла крадений ${target.brand} ${target.name} без перебитого VIN. Авто конфісковано, штраф $${fine.toLocaleString()}!`;
+      eventType = 'danger';
+      logs = appendLog(logs, nextDay, 'danger', dayAlert);
+    } else {
+      const fine = Math.min(money, 900);
+      money = Math.max(0, money - fine);
+      nextHeat = Math.max(10, nextHeat - 25);
+      raidsSurvived += 1;
+      dayAlert = `Поліцейський рейд у гараж! Нелегальних авто не знайшли, але виписали штраф $${fine.toLocaleString()} за старі орієнтування.`;
+      eventType = 'warning';
+      logs = appendLog(logs, nextDay, 'warning', dayAlert);
+    }
+  } else {
+    logs = appendLog(logs, nextDay, 'info', dayAlert);
+  }
+
+  // Generate fresh offers on active player listings
+  playerListings = playerListings.map((listing) => {
+    const car = garage.find((c) => c.id === listing.carId);
+    if (!car) return listing;
+    const newOffers = generateOffersForListing(car, listing, state.reputation);
+    const activeOld = listing.offers.filter((o) => !o.resolved).slice(0, 1);
+    return {
+      ...listing,
+      daysListed: listing.daysListed + 1,
+      offers: [...activeOld, ...newOffers].slice(0, 4),
+    };
+  });
+
+  const olxListings = generateOlxListings(nextDay, state.reputation, 9);
+  const shadowListings = generateShadowListings(nextDay, 4);
+
+  return {
+    ok: true,
+    message: dayAlert,
+    eventType,
+    state: {
+      ...state,
+      day: nextDay,
+      money,
+      policeHeat: nextHeat,
+      garage,
+      playerListings,
+      olxListings,
+      shadowListings,
+      stats: {
+        ...state.stats,
+        raidsSurvived,
+      },
+      historyLog: logs,
+    },
+  };
+}

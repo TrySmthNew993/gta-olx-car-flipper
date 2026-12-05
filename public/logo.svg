@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#FFFFFF" />
+  <!-- Minimalist geometric sports coupe silhouette in pure black -->
+  <path
+    fill="#000000"
+    fill-rule="evenodd"
+    d="M 88 268
+       L 106 232
+       L 174 176
+       L 304 176
+       L 378 228
+       L 424 242
+       L 424 294
+       L 394 294
+       A 46 46 0 0 0 302 294
+       L 204 294
+       A 46 46 0 0 0 112 294
+       L 88 294
+       Z
+       M 184 196
+       L 138 232
+       L 338 232
+       L 292 196
+       Z"
+  />
+  <!-- Front & rear minimalist wheels -->
+  <circle cx="158" cy="294" r="34" fill="#000000" />
+  <circle cx="158" cy="294" r="14" fill="#FFFFFF" />
+  <circle cx="348" cy="294" r="34" fill="#000000" />
+  <circle cx="348" cy="294" r="14" fill="#FFFFFF" />
+  <!-- Minimalist geometric underline / key-notch accent -->
+  <rect x="88" y="348" width="244" height="14" rx="7" fill="#000000" />
+  <rect x="348" y="348" width="76" height="14" rx="7" fill="#000000" />
+</svg>
