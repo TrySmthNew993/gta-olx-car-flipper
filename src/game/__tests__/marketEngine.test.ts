@@ -457,10 +457,11 @@ describe('marketEngine & replayability', () => {
     expect(paidRes.state.dealership.status).toBe('active');
     expect(paidRes.state.money).toBe(0);
 
-    // Reaching 100% police heat closes dealership until heat < 40% and $25,000 fee paid
+    // Reaching 100% police heat closes dealership and confiscates 80% of balance
     const hotState = { ...paidRes.state, policeHeat: 100, money: 50000 };
-    const heistFail = acquireShadowCar(hotState, hotState.shadowListings[0].id, false, false);
+    const heistFail = acquireShadowCar(hotState, hotState.shadowListings[0].id, false, true);
     expect(heistFail.state.dealership.status).toBe('closed_heat');
+    expect(heistFail.state.money).toBe(10000);
 
     const blockedReopen = reopenDealership(heistFail.state);
     expect(blockedReopen.ok).toBe(false);

@@ -26,6 +26,7 @@ import type {
   CareerOriginId,
   CarInstance,
   Contract,
+  DealershipState,
   GameLogEntry,
   MarketListing,
   NegotiationResponse,
@@ -44,9 +45,27 @@ export const SECOND_LIFE_COST = 1500;
 export const DEALERSHIP_OPEN_COST = 100000;
 export const DEALERSHIP_WEEKLY_RENT = 25000;
 export const DEALERSHIP_REOPEN_FEE = 25000;
+export const DEALERSHIP_HEAT_CONFISCATION_RATE = 0.8;
 
 export function isDealershipActive(state: PlayerState): boolean {
   return state.dealership?.status === 'active';
+}
+
+function applyDealershipHeatClosure(
+  dealership: DealershipState,
+  money: number,
+  nextHeat: number
+): { dealership: DealershipState; money: number; confiscated: number; closed: boolean } {
+  if (dealership?.status === 'active' && nextHeat >= 100) {
+    const confiscated = Math.round(money * DEALERSHIP_HEAT_CONFISCATION_RATE);
+    return {
+      dealership: { ...dealership, status: 'closed_heat' },
+      money: Math.max(0, money - confiscated),
+      confiscated,
+      closed: true,
+    };
+  }
+  return { dealership, money, confiscated: 0, closed: false };
 }
 
 export function getFactoryCarPrice(model: { basePrice: number }): number {
@@ -573,12 +592,12 @@ export function acquireShadowCar(
     const heatGain = Math.max(5, Math.round(plan.heatOnFail * heatMult));
     const nextHeat = Math.min(100, state.policeHeat + heatGain);
     const lostMoney = alreadyPaid ? 0 : Math.min(state.money, effectiveAsking);
-    const closedByHeat = isDealershipActive(state) && nextHeat >= 100;
-    const nextDealership = closedByHeat
-      ? { ...state.dealership, status: 'closed_heat' as const }
-      : state.dealership;
+    const afterAskingMoney = state.money - lostMoney;
+    const closure = applyDealershipHeatClosure(state.dealership, afterAskingMoney, nextHeat);
     const msg = `Захист (${plan.label}) спрацював! Гроші за наводку ($${effectiveAsking.toLocaleString()}) втрачено, машину не вдалось викрасти (+${heatGain}% розшуку).${
-      closedByHeat ? ' Автосалон закрито через 100% підозри!' : ''
+      closure.closed
+        ? ` Автосалон закрито через 100% підозри — конфісковано 80% балансу (-$${closure.confiscated.toLocaleString()})!`
+        : ''
     }`;
     return {
       ok: false,
@@ -586,9 +605,9 @@ export function acquireShadowCar(
       eventType: 'danger',
       state: {
         ...state,
-        money: state.money - lostMoney,
+        money: closure.money,
         policeHeat: nextHeat,
-        dealership: nextDealership,
+        dealership: closure.dealership,
         shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
         stats: {
           ...state.stats,
@@ -619,24 +638,24 @@ export function acquireShadowCar(
 
   const heatGain = Math.max(4, Math.round(plan.heatOnSuccess * heatMult));
   const nextHeat = Math.min(100, state.policeHeat + heatGain);
-  const closedByHeat = isDealershipActive(state) && nextHeat >= 100;
-  const nextDealership = closedByHeat
-    ? { ...state.dealership, status: 'closed_heat' as const }
-    : state.dealership;
+  const afterAskingMoney = alreadyPaid ? state.money : state.money - effectiveAsking;
+  const closure = applyDealershipHeatClosure(state.dealership, afterAskingMoney, nextHeat);
   const stolenCar: CarInstance = {
     ...listing.car,
     purchasePrice: effectiveAsking,
     daysHeld: 0,
   };
   const msg = `Успішний перегін (Рівень захисту ${plan.securityLevel}/4)! ${stolenCar.brand} ${stolenCar.name} вже у гаражі (+${heatGain}% розшуку). Перебийте VIN!${
-    closedByHeat ? ' УВАГА: Автосалон закрито через 100% підозри!' : ''
+    closure.closed
+      ? ` УВАГА: Автосалон закрито через 100% підозри — конфісковано 80% балансу (-$${closure.confiscated.toLocaleString()})!`
+      : ''
   }`;
 
   const nextStateBase: PlayerState = {
     ...state,
-    money: alreadyPaid ? state.money : state.money - effectiveAsking,
+    money: closure.money,
     policeHeat: nextHeat,
-    dealership: nextDealership,
+    dealership: closure.dealership,
     garage: [...state.garage, stolenCar],
     shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
     stats: {
@@ -1256,17 +1275,27 @@ export function completeSale(
     );
   }
 
+  const saleClosure = applyDealershipHeatClosure(
+    state.dealership,
+    state.money + finalPrice + contractBonusMoney,
+    nextHeat
+  );
+  const closureNote = saleClosure.closed
+    ? ` Автосалон закрито через 100% підозри — конфісковано 80% балансу (-$${saleClosure.confiscated.toLocaleString()})!`
+    : '';
+
   const msg = `Продано ${car.brand} ${car.name} за $${finalPrice.toLocaleString()} (профіт ${
     profit >= 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`
-  }).${extraWarning}${contractNote}${shadowUnlockNote}`;
+  }).${extraWarning}${contractNote}${shadowUnlockNote}${closureNote}`;
 
-  logs = appendLog(logs, state.day, extraWarning ? 'warning' : 'profit', msg);
+  logs = appendLog(logs, state.day, extraWarning || saleClosure.closed ? 'warning' : 'profit', msg);
 
   const nextStateBase: PlayerState = {
     ...state,
-    money: state.money + finalPrice + contractBonusMoney,
+    money: saleClosure.money,
     reputation: nextRep,
     policeHeat: nextHeat,
+    dealership: saleClosure.dealership,
     shadowUnlocked,
     contracts: updatedContracts,
     garage: state.garage.filter((c) => c.id !== carId),
@@ -1398,9 +1427,10 @@ export function advanceDay(state: PlayerState): ActionResult {
 
   if (dealership.status === 'active') {
     if (nextHeat >= 100) {
-      dealership = { ...dealership, status: 'closed_heat' };
-      const closeMsg =
-        'Автосалон закрито через 100% підозри! Знизьте розшук нижче 40% та сплатіть $25,000 за повторне відкриття.';
+      const closure = applyDealershipHeatClosure(dealership, money, nextHeat);
+      dealership = closure.dealership;
+      money = closure.money;
+      const closeMsg = `Автосалон закрито через 100% підозри — конфісковано 80% балансу (-$${closure.confiscated.toLocaleString()})! Знизьте розшук нижче 40% та сплатіть $25,000 за повторне відкриття.`;
       dayAlert = `${dayAlert} ${closeMsg}`;
       eventType = 'danger';
       logs = appendLog(logs, nextDay, 'danger', closeMsg);

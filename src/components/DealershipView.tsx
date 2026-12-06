@@ -103,7 +103,7 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
                 </li>
                 <li className="flex items-start gap-2">
                   <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  <span>При 100% підозри поліції автосалон закривають (відновлення: розшук &lt;40% + штраф ${DEALERSHIP_REOPEN_FEE.toLocaleString()}).</span>
+                  <span>При 100% підозри поліції автосалон закривають і конфіскують 80% балансу (відновлення: розшук &lt;40% + штраф ${DEALERSHIP_REOPEN_FEE.toLocaleString()}).</span>
                 </li>
               </ul>
             </div>
