@@ -72,7 +72,7 @@ function loadSavedState(): PlayerState {
     return {
       ...parsed,
       shadowUnlocked: parsed.shadowUnlocked ?? true,
-      secretModeUnlocked: Boolean(parsed.secretModeUnlocked),
+      secretModeUnlocked: false,
       secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
   } catch {
