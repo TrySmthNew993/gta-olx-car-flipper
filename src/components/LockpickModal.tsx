@@ -104,8 +104,8 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
 
   // ================= MINI-GAME 5: LOCKPICK TIMING =================
   const totalPins = plan.securityLevel >= 3 ? 5 : 4;
-  const zoneWidth = Math.max(10, Math.round(22 - plan.difficulty * 3.1));
-  const speed = 1.55 + plan.difficulty * 0.42;
+  const zoneWidth = Math.max(12, Math.round(24 - plan.difficulty * 2.8));
+  const speed = 0.8 + plan.difficulty * 0.2;
 
   const [pinIndex, setPinIndex] = useState(0);
   const [cursor, setCursor] = useState(0);
@@ -293,8 +293,11 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     cursorRef.current = 10;
     dirRef.current = 1;
     let rafId = 0;
-    const tick = () => {
-      let next = cursorRef.current + dirRef.current * speed;
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(34, Math.max(4, now - lastTs)) / 16.667;
+      lastTs = now;
+      let next = cursorRef.current + dirRef.current * speed * dt;
       if (next >= 96) {
         next = 96;
         dirRef.current = -1;
