@@ -42,7 +42,9 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
   const garageFull = state.garage.length >= state.garageCapacity;
 
   if (dealership.status === 'locked') {
-    const canAfford = state.money >= DEALERSHIP_OPEN_COST;
+    const openCost = dealership.openCost ?? DEALERSHIP_OPEN_COST;
+    const isRevoked = openCost > DEALERSHIP_OPEN_COST;
+    const canAfford = state.money >= openCost;
     return (
       <div className="space-y-4">
         <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/25 p-5 sm:p-6">
@@ -95,7 +97,7 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
               <ul className="mt-2.5 space-y-1.5 text-xs text-slate-200">
                 <li className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  <span>Відкриття коштує ${DEALERSHIP_OPEN_COST.toLocaleString()} + ${DEALERSHIP_WEEKLY_RENT.toLocaleString()} оренди щотижня.</span>
+                  <span>Відкриття коштує ${openCost.toLocaleString()} + ${DEALERSHIP_WEEKLY_RENT.toLocaleString()} оренди щотижня.{isRevoked ? ' (Підвищено після анулювання ліцензії!)' : ''}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -116,7 +118,7 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
             className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Building2 className="h-4 w-4" />
-            Відкрити Автосалон за ${DEALERSHIP_OPEN_COST.toLocaleString()}
+            Відкрити Автосалон за ${openCost.toLocaleString()}
           </button>
         </div>
       </div>

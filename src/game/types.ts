@@ -239,6 +239,7 @@ export type DealershipStatus = 'locked' | 'active' | 'paused_debt' | 'closed_hea
 export interface DealershipState {
   status: DealershipStatus;
   daysUntilRent: number;
+  openCost?: number;
 }
 
 export interface PlayerState {
@@ -250,6 +251,7 @@ export interface PlayerState {
   origin: CareerOriginId;
   shadowUnlocked: boolean;
   secretModeUnlocked: boolean;
+  scandalDaysLeft: number;
   dealership: DealershipState;
   activeEvent: MarketEvent;
   contracts: Contract[];

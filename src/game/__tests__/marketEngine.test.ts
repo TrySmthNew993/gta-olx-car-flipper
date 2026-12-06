@@ -11,6 +11,7 @@ import { generateAlarmPuzzle, generateEcuPuzzle, getHeistPlan } from '../heistEn
 import {
   acquireShadowCar,
   advanceDay,
+  applyCrisisEvent,
   bribePolice,
   buyFactoryCar,
   buyOlxCar,
@@ -21,6 +22,7 @@ import {
   createInitialState,
   DEALERSHIP_OPEN_COST,
   DEALERSHIP_REOPEN_FEE,
+  DEALERSHIP_REVOKED_OPEN_COST,
   DEALERSHIP_WEEKLY_RENT,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
@@ -470,5 +472,29 @@ describe('marketEngine & replayability', () => {
     const reopened = reopenDealership({ ...cooled.state, policeHeat: 35, money: DEALERSHIP_REOPEN_FEE });
     expect(reopened.ok).toBe(true);
     expect(reopened.state.dealership.status).toBe('active');
+  });
+
+  it('applies late-game crisis events: past heists scandal (-50% money, -rep) and dealership illegal raid ($250k new cost + 80% fine)', () => {
+    const base = { ...createInitialState('honest'), money: 200000, reputation: 4.5 };
+
+    const pastCrisis = applyCrisisEvent(base, 'past_heists_surfaced');
+    expect(pastCrisis.state.money).toBe(100000);
+    expect(pastCrisis.state.reputation).toBe(3.5);
+    expect(pastCrisis.state.scandalDaysLeft).toBe(4);
+
+    const withDealer = {
+      ...base,
+      money: 100000,
+      dealership: { status: 'active' as const, daysUntilRent: 5, openCost: DEALERSHIP_OPEN_COST },
+      garage: [makeSampleCar({ isStolen: true, vinClean: false })],
+    };
+    const raid = applyCrisisEvent(withDealer, 'dealership_illegal_raid');
+    expect(raid.state.money).toBe(20000);
+    expect(raid.state.policeHeat).toBe(100);
+    expect(raid.state.garage).toHaveLength(0);
+    expect(raid.state.dealership.status).toBe('locked');
+    expect(raid.state.dealership.openCost).toBe(DEALERSHIP_REVOKED_OPEN_COST);
+    expect(openDealership({ ...raid.state, money: 200000 }).ok).toBe(false);
+    expect(openDealership({ ...raid.state, money: 250000 }).ok).toBe(true);
   });
 });

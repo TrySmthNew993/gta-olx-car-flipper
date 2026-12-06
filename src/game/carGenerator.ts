@@ -281,6 +281,7 @@ export function generateOffersForListing(
     originSellBonus?: number;
     offerCountDelta?: number;
     dealershipActive?: boolean;
+    scandalActive?: boolean;
   }
 ): BuyerOffer[] {
   const fairValue = calculateMarketValue({ ...car, vinClean: true });
@@ -288,8 +289,10 @@ export function generateOffersForListing(
   const vipMult = options?.hasVipShowroom ? 1.08 : 1.0;
   const originMult = 1 + (options?.originSellBonus ?? 0);
   const dealershipMult = options?.dealershipActive ? 1.2 : 1.0;
+  const scandalMult = options?.scandalActive ? 0.8 : 1.0;
 
-  const adjustedValue = fairValue * eventMult * vipMult * originMult * dealershipMult;
+  const adjustedValue =
+    fairValue * eventMult * vipMult * originMult * dealershipMult * scandalMult;
   const priceRatio = listing.askingPrice / Math.max(1, adjustedValue);
 
   let offerCount = listing.isTop ? randInt(2, 3) : randInt(1, 2);

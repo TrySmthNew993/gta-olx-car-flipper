@@ -43,6 +43,7 @@ export const TOP_LISTING_COST = 300;
 export const REPAINT_COST = 400;
 export const SECOND_LIFE_COST = 1500;
 export const DEALERSHIP_OPEN_COST = 100000;
+export const DEALERSHIP_REVOKED_OPEN_COST = 250000;
 export const DEALERSHIP_WEEKLY_RENT = 25000;
 export const DEALERSHIP_REOPEN_FEE = 25000;
 export const DEALERSHIP_HEAT_CONFISCATION_RATE = 0.8;
@@ -252,9 +253,11 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     origin: origin.id,
     shadowUnlocked: !origin.startsWithShadowLocked,
     secretModeUnlocked: false,
+    scandalDaysLeft: 0,
     dealership: {
       status: 'locked',
       daysUntilRent: 7,
+      openCost: DEALERSHIP_OPEN_COST,
     },
     activeEvent,
     contracts,
@@ -994,6 +997,7 @@ export function listCarOnOlx(
     originSellBonus: getEffectiveSellBonus(state),
     offerCountDelta: origin.offerCountDelta,
     dealershipActive: isDealershipActive(state),
+    scandalActive: (state.scandalDaysLeft ?? 0) > 0,
   });
   newListing.offers = immediateOffers;
 
@@ -1460,6 +1464,7 @@ export function advanceDay(state: PlayerState): ActionResult {
   }
 
   const dealershipActive = dealership.status === 'active';
+  const nextScandalDays = Math.max(0, (state.scandalDaysLeft ?? 0) - 1);
 
   playerListings = playerListings.map((listing) => {
     const car = garage.find((c) => c.id === listing.carId);
@@ -1470,6 +1475,7 @@ export function advanceDay(state: PlayerState): ActionResult {
       originSellBonus,
       offerCountDelta: origin.offerCountDelta,
       dealershipActive,
+      scandalActive: nextScandalDays > 0,
     });
     const activeOld = listing.offers.filter((o) => !o.resolved).slice(0, 1);
     return {
@@ -1492,28 +1498,59 @@ export function advanceDay(state: PlayerState): ActionResult {
   const olxListings = generateOlxListings(nextDay, state.reputation, 12);
   const shadowListings = generateShadowListings(nextDay, 6, nextEvent.shadowDiscount ?? 0);
 
+  let nextState: PlayerState = {
+    ...state,
+    day: nextDay,
+    money,
+    policeHeat: nextHeat,
+    shadowUnlocked,
+    scandalDaysLeft: nextScandalDays,
+    dealership,
+    activeEvent: nextEvent,
+    garage,
+    playerListings,
+    olxListings,
+    shadowListings,
+    stats: {
+      ...state.stats,
+      raidsSurvived,
+    },
+    historyLog: logs,
+  };
+
+  // Late-game / rich-player random crisis events (can affect even wealthy, established players)
+  if (nextDay >= 4) {
+    const eligibleCrises: CrisisEventId[] = [];
+    if (nextState.stats.heistsWon > 0 || nextState.stats.stolenSold > 0) {
+      eligibleCrises.push('past_heists_surfaced');
+    }
+    if (
+      nextState.dealership?.status === 'active' &&
+      (nextState.garage.some((c) => c.isStolen) || nextState.stats.stolenSold > 0)
+    ) {
+      eligibleCrises.push('dealership_illegal_raid');
+    }
+    if (getNetWorth(nextState) >= 80000 || nextState.money >= 60000) {
+      eligibleCrises.push('tax_audit');
+    }
+    if (nextState.reputation >= 3.5 || nextState.stats.carsSold >= 5) {
+      eligibleCrises.push('data_breach');
+    }
+
+    if (eligibleCrises.length > 0 && Math.random() < 0.2) {
+      const picked = eligibleCrises[Math.floor(Math.random() * eligibleCrises.length)];
+      const crisisRes = applyCrisisEvent(nextState, picked);
+      nextState = crisisRes.state;
+      dayAlert = crisisRes.message;
+      eventType = crisisRes.eventType ?? 'danger';
+    }
+  }
+
   return {
     ok: true,
     message: dayAlert,
     eventType,
-    state: {
-      ...state,
-      day: nextDay,
-      money,
-      policeHeat: nextHeat,
-      shadowUnlocked,
-      dealership,
-      activeEvent: nextEvent,
-      garage,
-      playerListings,
-      olxListings,
-      shadowListings,
-      stats: {
-        ...state.stats,
-        raidsSurvived,
-      },
-      historyLog: logs,
-    },
+    state: nextState,
   };
 }
 
@@ -1586,23 +1623,24 @@ export function openDealership(state: PlayerState): ActionResult {
   if (state.dealership?.status !== 'locked') {
     return { state, ok: false, message: 'Автосалон уже відкрито.', eventType: 'info' };
   }
-  if (state.money < DEALERSHIP_OPEN_COST) {
+  const openCost = state.dealership?.openCost ?? DEALERSHIP_OPEN_COST;
+  if (state.money < openCost) {
     return {
       state,
       ok: false,
-      message: `Для відкриття автосалону потрібно $${DEALERSHIP_OPEN_COST.toLocaleString()}.`,
+      message: `Для відкриття автосалону потрібно $${openCost.toLocaleString()}.`,
       eventType: 'warning',
     };
   }
-  const msg = `Відкрито власний Автосалон (-$${DEALERSHIP_OPEN_COST.toLocaleString()})! Знижка 20% на OLX, +20% до пропозицій та доступ до нових авто з фабрики!`;
+  const msg = `Відкрито власний Автосалон (-$${openCost.toLocaleString()})! Знижка 20% на OLX, +20% до пропозицій та доступ до нових авто з фабрики!`;
   return {
     ok: true,
     message: msg,
     eventType: 'profit',
     state: {
       ...state,
-      money: state.money - DEALERSHIP_OPEN_COST,
-      dealership: { status: 'active', daysUntilRent: 7 },
+      money: state.money - openCost,
+      dealership: { status: 'active', daysUntilRent: 7, openCost },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
@@ -1628,7 +1666,7 @@ export function payDealershipDebt(state: PlayerState): ActionResult {
     state: {
       ...state,
       money: state.money - DEALERSHIP_WEEKLY_RENT,
-      dealership: { status: 'active', daysUntilRent: 7 },
+      dealership: { ...state.dealership, status: 'active', daysUntilRent: 7 },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
@@ -1662,7 +1700,7 @@ export function reopenDealership(state: PlayerState): ActionResult {
     state: {
       ...state,
       money: state.money - DEALERSHIP_REOPEN_FEE,
-      dealership: { status: 'active', daysUntilRent: 7 },
+      dealership: { ...state.dealership, status: 'active', daysUntilRent: 7 },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
@@ -1721,6 +1759,96 @@ export function buyFactoryCar(state: PlayerState, modelId: string): ActionResult
       money: state.money - price,
       garage: [...state.garage, factoryCar],
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export type CrisisEventId =
+  | 'past_heists_surfaced'
+  | 'dealership_illegal_raid'
+  | 'tax_audit'
+  | 'data_breach';
+
+export function applyCrisisEvent(state: PlayerState, crisisId: CrisisEventId): ActionResult {
+  if (crisisId === 'past_heists_surfaced') {
+    const confiscated = Math.round(state.money * 0.5);
+    const nextMoney = Math.max(0, state.money - confiscated);
+    const nextRep = Math.max(1.0, Number((state.reputation - 1.0).toFixed(2)));
+    const nextHeat = Math.min(100, state.policeHeat + 25);
+    const msg = `СКАНДАЛ: Спливло ваше минуле з викраденням авто! Конфісковано 50% бюджету (-$${confiscated.toLocaleString()}), рейтинг впав до ${nextRep.toFixed(1)}★, а на 4 дні покупці дають -20%!`;
+    return {
+      ok: true,
+      message: msg,
+      eventType: 'danger',
+      state: {
+        ...state,
+        money: nextMoney,
+        reputation: nextRep,
+        policeHeat: nextHeat,
+        scandalDaysLeft: Math.max(state.scandalDaysLeft ?? 0, 4),
+        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
+      },
+    };
+  }
+
+  if (crisisId === 'dealership_illegal_raid') {
+    const confiscated = Math.round(state.money * DEALERSHIP_HEAT_CONFISCATION_RATE);
+    const nextMoney = Math.max(0, state.money - confiscated);
+    const cleanGarage = state.garage.filter((c) => !c.isStolen);
+    const seizedCount = state.garage.length - cleanGarage.length;
+    const keptIds = new Set(cleanGarage.map((c) => c.id));
+    const cleanListings = state.playerListings.filter((l) => keptIds.has(l.carId));
+    const msg = `ОБШУК АВТОСАЛОНУ! Знайдено нелегальний слід: автосалон ПОВНІСТЮ ЗАКРИТО (новий коштуватиме $${DEALERSHIP_REVOKED_OPEN_COST.toLocaleString()}), конфісковано 80% балансу (-$${confiscated.toLocaleString()})${
+      seizedCount > 0 ? ` та ${seizedCount} крадених авто` : ''
+    }, розшук 100%!`;
+    return {
+      ok: true,
+      message: msg,
+      eventType: 'danger',
+      state: {
+        ...state,
+        money: nextMoney,
+        policeHeat: 100,
+        garage: cleanGarage,
+        playerListings: cleanListings,
+        dealership: {
+          status: 'locked',
+          daysUntilRent: 7,
+          openCost: DEALERSHIP_REVOKED_OPEN_COST,
+        },
+        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
+      },
+    };
+  }
+
+  if (crisisId === 'tax_audit') {
+    const tax = Math.round(state.money * 0.35);
+    const nextMoney = Math.max(0, state.money - tax);
+    const msg = `ПОДАТКОВА ПЕРЕВІРКА МІЛЬЙОНЕРА! Фінмоніторинг донарахував податок на розкіш: -35% кешу (-$${tax.toLocaleString()}).`;
+    return {
+      ok: true,
+      message: msg,
+      eventType: 'danger',
+      state: {
+        ...state,
+        money: nextMoney,
+        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
+      },
+    };
+  }
+
+  // data_breach
+  const nextRep = Math.max(1.0, Number((state.reputation - 0.7).toFixed(2)));
+  const msg = `ЗЛИВ БАЗИ КЛІЄНТІВ! У мережу потрапили скарги на скручений пробіг: рейтинг впав до ${nextRep.toFixed(1)}★, на 3 дні пропозиції -20%!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'warning',
+    state: {
+      ...state,
+      reputation: nextRep,
+      scandalDaysLeft: Math.max(state.scandalDaysLeft ?? 0, 3),
+      historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
     },
   };
 }

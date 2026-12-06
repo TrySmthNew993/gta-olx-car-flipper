@@ -81,7 +81,8 @@ function loadSavedState(): PlayerState {
       ...parsed,
       shadowUnlocked: parsed.shadowUnlocked ?? true,
       secretModeUnlocked: false,
-      dealership: parsed.dealership ?? { status: 'locked', daysUntilRent: 7 },
+      scandalDaysLeft: typeof parsed.scandalDaysLeft === 'number' ? parsed.scandalDaysLeft : 0,
+      dealership: parsed.dealership ?? { status: 'locked', daysUntilRent: 7, openCost: 100000 },
       secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
   } catch {
@@ -199,6 +200,11 @@ export function App() {
               <span className="opacity-85">{state.activeEvent.description}</span>
             </span>
           </div>
+          {state.scandalDaysLeft > 0 && (
+            <span className="rounded bg-rose-500/20 px-2 py-0.5 font-bold text-rose-300">
+              Скандал ({state.scandalDaysLeft} дн.): боти дають -20%
+            </span>
+          )}
           {stoDiscount > 0 ? (
             <span className="rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
               Знижка СТО -{Math.round(stoDiscount * 100)}%
