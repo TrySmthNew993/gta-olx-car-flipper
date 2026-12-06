@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Briefcase,
+  Building2,
   Car,
   Flame,
   ShoppingBag,
@@ -8,6 +9,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { BusinessHubView } from './components/BusinessHubView';
+import { DealershipView } from './components/DealershipView';
 import { GarageView } from './components/GarageView';
 import { LockpickModal } from './components/LockpickModal';
 import { MyListingsView } from './components/MyListingsView';
@@ -20,6 +22,7 @@ import {
   acquireShadowCar,
   advanceDay,
   bribePolice,
+  buyFactoryCar,
   buyOlxCar,
   buyPerk,
   buySecondLife,
@@ -29,10 +32,15 @@ import {
   forgeVin,
   getEffectiveInspectCost,
   getEffectiveOlxAskingPrice,
+  getEffectiveShadowAskingPrice,
   getStoDiscount,
   inspectOlxListing,
+  isDealershipActive,
   listCarOnOlx,
+  openDealership,
+  payDealershipDebt,
   rejectBuyerOffer,
+  reopenDealership,
   repaintCar,
   repairCar,
   rollbackMileage,
@@ -55,7 +63,7 @@ import type {
   PlayerState,
 } from './game/types';
 
-type TabKey = 'olx' | 'shadow' | 'garage' | 'listings' | 'business';
+type TabKey = 'olx' | 'shadow' | 'garage' | 'listings' | 'dealership' | 'business';
 
 function loadSavedState(): PlayerState {
   try {
@@ -73,6 +81,7 @@ function loadSavedState(): PlayerState {
       ...parsed,
       shadowUnlocked: parsed.shadowUnlocked ?? true,
       secretModeUnlocked: false,
+      dealership: parsed.dealership ?? { status: 'locked', daysUntilRent: 7 },
       secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
   } catch {
@@ -146,6 +155,12 @@ export function App() {
       mobileLabel: 'Продаж',
       icon: <Tag className="h-4 w-4" />,
       badge: totalOffers > 0 ? totalOffers : undefined,
+    },
+    {
+      key: 'dealership',
+      label: 'Автосалон',
+      mobileLabel: 'Салон',
+      icon: <Building2 className="h-4 w-4 text-amber-400" />,
     },
     {
       key: 'business',
@@ -261,6 +276,7 @@ export function App() {
             playerMoney={state.money}
             inspectCost={inspectCost}
             originId={state.origin}
+            dealershipActive={isDealershipActive(state)}
             garageFull={garageFull}
             onInspect={(id) => applyResult(inspectOlxListing(state, id))}
             onOpenBuyChat={(listing) => setBuyChatTarget(listing)}
@@ -274,10 +290,16 @@ export function App() {
             garageFull={garageFull}
             hasProCracker={hasProCracker}
             shadowUnlocked={state.shadowUnlocked}
+            dealershipActive={isDealershipActive(state)}
             onStartSteal={(listing) => {
               const res = startShadowHeist(state, listing.id);
               applyResult(res);
-              if (res.ok) setLockpickTarget(listing);
+              if (res.ok) {
+                setLockpickTarget({
+                  ...listing,
+                  askingPrice: getEffectiveShadowAskingPrice(listing, state),
+                });
+              }
             }}
           />
         )}
@@ -314,6 +336,20 @@ export function App() {
           />
         )}
 
+        {activeTab === 'dealership' && (
+          <DealershipView
+            state={state}
+            onOpenDealership={() => applyResult(openDealership(state))}
+            onPayDebt={() => applyResult(payDealershipDebt(state))}
+            onReopenDealership={() => applyResult(reopenDealership(state))}
+            onBuyFactoryCar={(modelId) => {
+              const res = buyFactoryCar(state, modelId);
+              applyResult(res);
+              if (res.ok) setActiveTab('garage');
+            }}
+          />
+        )}
+
         {activeTab === 'business' && (
           <BusinessHubView
             state={state}
@@ -331,7 +367,7 @@ export function App() {
         aria-label="Мобільна навігація"
         className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md md:hidden"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {tabs.map((tab) => {
             const active = activeTab === tab.key;
             const isShadow = tab.key === 'shadow';
@@ -416,7 +452,11 @@ export function App() {
             kind: 'buy',
             listing: {
               ...buyChatTarget,
-              askingPrice: getEffectiveOlxAskingPrice(buyChatTarget, state.origin),
+              askingPrice: getEffectiveOlxAskingPrice(
+                buyChatTarget,
+                state.origin,
+                isDealershipActive(state)
+              ),
             },
             onAccept: (finalPrice) => {
               const target = buyChatTarget;

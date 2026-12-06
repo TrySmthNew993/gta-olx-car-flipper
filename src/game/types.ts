@@ -71,6 +71,7 @@ export interface BuyerOffer {
   patience: number; // 0-100
   message: string;
   resolved: boolean;
+  instantAccept?: boolean;
 }
 
 export interface PlayerListing {
@@ -233,6 +234,13 @@ export interface PlayerStats {
   bestDealProfit: number;
 }
 
+export type DealershipStatus = 'locked' | 'active' | 'paused_debt' | 'closed_heat';
+
+export interface DealershipState {
+  status: DealershipStatus;
+  daysUntilRent: number;
+}
+
 export interface PlayerState {
   money: number;
   day: number;
@@ -242,6 +250,7 @@ export interface PlayerState {
   origin: CareerOriginId;
   shadowUnlocked: boolean;
   secretModeUnlocked: boolean;
+  dealership: DealershipState;
   activeEvent: MarketEvent;
   contracts: Contract[];
   perks: PerkId[];

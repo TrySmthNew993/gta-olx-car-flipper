@@ -103,6 +103,11 @@ export const MyListingsView: React.FC<MyListingsViewProps> = ({
                             <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs font-bold text-emerald-400">
                               Пропонує ${offer.offerPrice.toLocaleString()}
                             </span>
+                            {offer.instantAccept && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                                Без торгу!
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-300">«{offer.message}»</p>
                         </div>

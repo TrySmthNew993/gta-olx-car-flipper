@@ -11,6 +11,7 @@ interface ShadowMarketProps {
   garageFull: boolean;
   hasProCracker: boolean;
   shadowUnlocked: boolean;
+  dealershipActive?: boolean;
   onStartSteal: (listing: MarketListing) => void;
 }
 
@@ -20,6 +21,7 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
   garageFull,
   hasProCracker,
   shadowUnlocked,
+  dealershipActive = false,
   onStartSteal,
 }) => {
   if (!shadowUnlocked) {
@@ -67,7 +69,10 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
           const { car } = listing;
           const potentialValue = calculateMarketValue({ ...car, vinClean: true });
           const plan = getHeistPlan(car, hasProCracker);
-          const canAfford = playerMoney >= listing.askingPrice;
+          const effectiveAsking = dealershipActive
+            ? Math.round((listing.askingPrice * 1.2) / 50) * 50
+            : listing.askingPrice;
+          const canAfford = playerMoney >= effectiveAsking;
 
           const securityBadgeColor =
             plan.securityLevel === 4
@@ -110,9 +115,11 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
                   </div>
 
                   <div className="shrink-0 text-right">
-                    <span className="block text-[10px] uppercase text-slate-400">Ціна наводки</span>
+                    <span className="block text-[10px] uppercase text-slate-400">
+                      Ціна наводки {dealershipActive ? '(+20%)' : ''}
+                    </span>
                     <span className="font-mono text-lg font-extrabold text-rose-400">
-                      ${listing.askingPrice.toLocaleString()}
+                      ${effectiveAsking.toLocaleString()}
                     </span>
                   </div>
                 </div>

@@ -41,6 +41,17 @@ export const ROLLBACK_COST = 250;
 export const TOP_LISTING_COST = 300;
 export const REPAINT_COST = 400;
 export const SECOND_LIFE_COST = 1500;
+export const DEALERSHIP_OPEN_COST = 100000;
+export const DEALERSHIP_WEEKLY_RENT = 7000;
+export const DEALERSHIP_REOPEN_FEE = 25000;
+
+export function isDealershipActive(state: PlayerState): boolean {
+  return state.dealership?.status === 'active';
+}
+
+export function getFactoryCarPrice(model: { basePrice: number }): number {
+  return roundPrice(model.basePrice * 0.95);
+}
 
 export function getOriginConfig(originId: CareerOriginId): CareerOrigin {
   return CAREER_ORIGINS.find((o) => o.id === originId) ?? CAREER_ORIGINS[0];
@@ -48,10 +59,20 @@ export function getOriginConfig(originId: CareerOriginId): CareerOrigin {
 
 export function getEffectiveOlxAskingPrice(
   listing: MarketListing,
-  originId: CareerOriginId
+  originId: CareerOriginId,
+  dealershipActive = false
 ): number {
   const markup = getOriginConfig(originId).olxBuyMarkup;
-  return roundPrice(listing.askingPrice * markup);
+  const dealershipDisc = dealershipActive ? 0.8 : 1.0;
+  return roundPrice(listing.askingPrice * markup * dealershipDisc);
+}
+
+export function getEffectiveShadowAskingPrice(
+  listing: MarketListing,
+  state: PlayerState
+): number {
+  const mult = isDealershipActive(state) ? 1.2 : 1.0;
+  return roundPrice(listing.askingPrice * mult);
 }
 
 export function getEffectiveSellBonus(state: PlayerState): number {
@@ -73,7 +94,8 @@ export function getHeatMultiplier(state: PlayerState): number {
   const originMult = getOriginConfig(state.origin).heatMultiplier;
   const perkMult = state.perks.includes('police_insider') ? 0.7 : 1.0;
   const eventMult = state.activeEvent?.heatMultiplier ?? 1.0;
-  return originMult * perkMult * eventMult;
+  const dealershipMult = isDealershipActive(state) ? 1.2 : 1.0;
+  return originMult * perkMult * eventMult * dealershipMult;
 }
 
 export function getEffectiveInspectCost(state: PlayerState): number {
@@ -211,6 +233,10 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     origin: origin.id,
     shadowUnlocked: !origin.startsWithShadowLocked,
     secretModeUnlocked: false,
+    dealership: {
+      status: 'locked',
+      daysUntilRent: 7,
+    },
     activeEvent,
     contracts,
     perks: [...origin.startPerks],
@@ -502,23 +528,24 @@ export function startShadowHeist(state: PlayerState, listingId: string): ActionR
     };
   }
 
-  if (state.money < listing.askingPrice) {
+  const effectiveAsking = getEffectiveShadowAskingPrice(listing, state);
+  if (state.money < effectiveAsking) {
     return {
       state,
       ok: false,
-      message: `Не вистачає $${listing.askingPrice.toLocaleString()} на наводку та спорядження.`,
+      message: `Не вистачає $${effectiveAsking.toLocaleString()} на наводку та спорядження.`,
       eventType: 'warning',
     };
   }
 
-  const msg = `Оплачено $${listing.askingPrice.toLocaleString()} за наводку на ${listing.car.brand} ${listing.car.name}. Почато злом!`;
+  const msg = `Оплачено $${effectiveAsking.toLocaleString()} за наводку на ${listing.car.brand} ${listing.car.name}. Почато злом!`;
   return {
     ok: true,
     message: msg,
     eventType: 'info',
     state: {
       ...state,
-      money: state.money - listing.askingPrice,
+      money: state.money - effectiveAsking,
       shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
       historyLog: appendLog(state.historyLog, state.day, 'info', msg),
     },
@@ -540,12 +567,19 @@ export function acquireShadowCar(
 
   const plan = getHeistPlan(listing.car, state.perks.includes('pro_cracker'));
   const heatMult = getHeatMultiplier(state);
+  const effectiveAsking = getEffectiveShadowAskingPrice(listing, state);
 
   if (!success) {
     const heatGain = Math.max(5, Math.round(plan.heatOnFail * heatMult));
     const nextHeat = Math.min(100, state.policeHeat + heatGain);
-    const lostMoney = alreadyPaid ? 0 : Math.min(state.money, listing.askingPrice);
-    const msg = `Захист (${plan.label}) спрацював! Гроші за наводку ($${listing.askingPrice.toLocaleString()}) втрачено, машину не вдалось викрасти (+${heatGain}% розшуку).`;
+    const lostMoney = alreadyPaid ? 0 : Math.min(state.money, effectiveAsking);
+    const closedByHeat = isDealershipActive(state) && nextHeat >= 100;
+    const nextDealership = closedByHeat
+      ? { ...state.dealership, status: 'closed_heat' as const }
+      : state.dealership;
+    const msg = `Захист (${plan.label}) спрацював! Гроші за наводку ($${effectiveAsking.toLocaleString()}) втрачено, машину не вдалось викрасти (+${heatGain}% розшуку).${
+      closedByHeat ? ' Автосалон закрито через 100% підозри!' : ''
+    }`;
     return {
       ok: false,
       message: msg,
@@ -554,6 +588,7 @@ export function acquireShadowCar(
         ...state,
         money: state.money - lostMoney,
         policeHeat: nextHeat,
+        dealership: nextDealership,
         shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
         stats: {
           ...state.stats,
@@ -573,28 +608,35 @@ export function acquireShadowCar(
     };
   }
 
-  if (!alreadyPaid && state.money < listing.askingPrice) {
+  if (!alreadyPaid && state.money < effectiveAsking) {
     return {
       state,
       ok: false,
-      message: `Не вистачає $${listing.askingPrice.toLocaleString()} на наводку та спорядження.`,
+      message: `Не вистачає $${effectiveAsking.toLocaleString()} на наводку та спорядження.`,
       eventType: 'warning',
     };
   }
 
   const heatGain = Math.max(4, Math.round(plan.heatOnSuccess * heatMult));
   const nextHeat = Math.min(100, state.policeHeat + heatGain);
+  const closedByHeat = isDealershipActive(state) && nextHeat >= 100;
+  const nextDealership = closedByHeat
+    ? { ...state.dealership, status: 'closed_heat' as const }
+    : state.dealership;
   const stolenCar: CarInstance = {
     ...listing.car,
-    purchasePrice: listing.askingPrice,
+    purchasePrice: effectiveAsking,
     daysHeld: 0,
   };
-  const msg = `Успішний перегін (Рівень захисту ${plan.securityLevel}/4)! ${stolenCar.brand} ${stolenCar.name} вже у гаражі (+${heatGain}% розшуку). Перебийте VIN!`;
+  const msg = `Успішний перегін (Рівень захисту ${plan.securityLevel}/4)! ${stolenCar.brand} ${stolenCar.name} вже у гаражі (+${heatGain}% розшуку). Перебийте VIN!${
+    closedByHeat ? ' УВАГА: Автосалон закрито через 100% підозри!' : ''
+  }`;
 
   const nextStateBase: PlayerState = {
     ...state,
-    money: alreadyPaid ? state.money : state.money - listing.askingPrice,
+    money: alreadyPaid ? state.money : state.money - effectiveAsking,
     policeHeat: nextHeat,
+    dealership: nextDealership,
     garage: [...state.garage, stolenCar],
     shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
     stats: {
@@ -932,6 +974,7 @@ export function listCarOnOlx(
     hasVipShowroom: state.perks.includes('vip_showroom'),
     originSellBonus: getEffectiveSellBonus(state),
     offerCountDelta: origin.offerCountDelta,
+    dealershipActive: isDealershipActive(state),
   });
   newListing.offers = immediateOffers;
 
@@ -1351,6 +1394,42 @@ export function advanceDay(state: PlayerState): ActionResult {
 
   const originSellBonus = getEffectiveSellBonus({ ...state, day: nextDay });
   const hasVipShowroom = state.perks.includes('vip_showroom');
+  let dealership = state.dealership ?? { status: 'locked' as const, daysUntilRent: 7 };
+
+  if (dealership.status === 'active') {
+    if (nextHeat >= 100) {
+      dealership = { ...dealership, status: 'closed_heat' };
+      const closeMsg =
+        'Автосалон закрито через 100% підозри! Знизьте розшук нижче 40% та сплатіть $25,000 за повторне відкриття.';
+      dayAlert = `${dayAlert} ${closeMsg}`;
+      eventType = 'danger';
+      logs = appendLog(logs, nextDay, 'danger', closeMsg);
+    } else {
+      const nextDaysUntilRent = dealership.daysUntilRent - 1;
+      if (nextDaysUntilRent <= 0) {
+        if (money >= DEALERSHIP_WEEKLY_RENT) {
+          money -= DEALERSHIP_WEEKLY_RENT;
+          dealership = { ...dealership, daysUntilRent: 7 };
+          logs = appendLog(
+            logs,
+            nextDay,
+            'info',
+            `Щотижнева оренда автосалону: -$${DEALERSHIP_WEEKLY_RENT.toLocaleString()}.`
+          );
+        } else {
+          dealership = { ...dealership, status: 'paused_debt', daysUntilRent: 7 };
+          const debtMsg = `Не вистачає $${DEALERSHIP_WEEKLY_RENT.toLocaleString()} на щотижневу оренду — автосалон на паузі!`;
+          dayAlert = `${dayAlert} ${debtMsg}`;
+          eventType = 'warning';
+          logs = appendLog(logs, nextDay, 'warning', debtMsg);
+        }
+      } else {
+        dealership = { ...dealership, daysUntilRent: nextDaysUntilRent };
+      }
+    }
+  }
+
+  const dealershipActive = dealership.status === 'active';
 
   playerListings = playerListings.map((listing) => {
     const car = garage.find((c) => c.id === listing.carId);
@@ -1360,6 +1439,7 @@ export function advanceDay(state: PlayerState): ActionResult {
       hasVipShowroom,
       originSellBonus,
       offerCountDelta: origin.offerCountDelta,
+      dealershipActive,
     });
     const activeOld = listing.offers.filter((o) => !o.resolved).slice(0, 1);
     return {
@@ -1392,6 +1472,7 @@ export function advanceDay(state: PlayerState): ActionResult {
       money,
       policeHeat: nextHeat,
       shadowUnlocked,
+      dealership,
       activeEvent: nextEvent,
       garage,
       playerListings,
@@ -1466,6 +1547,149 @@ export function spawnSecretCar(state: PlayerState, modelId: string): ActionResul
       ...state,
       garage: nextGarage,
       garageCapacity: nextCapacity,
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function openDealership(state: PlayerState): ActionResult {
+  if (state.dealership?.status !== 'locked') {
+    return { state, ok: false, message: 'Автосалон уже відкрито.', eventType: 'info' };
+  }
+  if (state.money < DEALERSHIP_OPEN_COST) {
+    return {
+      state,
+      ok: false,
+      message: `Для відкриття автосалону потрібно $${DEALERSHIP_OPEN_COST.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+  const msg = `Відкрито власний Автосалон (-$${DEALERSHIP_OPEN_COST.toLocaleString()})! Знижка 20% на OLX, +20% до пропозицій та доступ до нових авто з фабрики!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - DEALERSHIP_OPEN_COST,
+      dealership: { status: 'active', daysUntilRent: 7 },
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function payDealershipDebt(state: PlayerState): ActionResult {
+  if (state.dealership?.status !== 'paused_debt') {
+    return { state, ok: false, message: 'Боргу за оренду автосалону немає.', eventType: 'info' };
+  }
+  if (state.money < DEALERSHIP_WEEKLY_RENT) {
+    return {
+      state,
+      ok: false,
+      message: `Потрібно $${DEALERSHIP_WEEKLY_RENT.toLocaleString()} для оплати оренди.`,
+      eventType: 'warning',
+    };
+  }
+  const msg = `Оренду автосалону ($${DEALERSHIP_WEEKLY_RENT.toLocaleString()}) сплачено — салон знову працює!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - DEALERSHIP_WEEKLY_RENT,
+      dealership: { status: 'active', daysUntilRent: 7 },
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function reopenDealership(state: PlayerState): ActionResult {
+  if (state.dealership?.status !== 'closed_heat') {
+    return { state, ok: false, message: 'Автосалон не закрито через підозру.', eventType: 'info' };
+  }
+  if (state.policeHeat >= 40) {
+    return {
+      state,
+      ok: false,
+      message: 'Спочатку знизьте підозру поліції нижче 40%!',
+      eventType: 'warning',
+    };
+  }
+  if (state.money < DEALERSHIP_REOPEN_FEE) {
+    return {
+      state,
+      ok: false,
+      message: `Для повторного відкриття автосалону потрібно $${DEALERSHIP_REOPEN_FEE.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+  const msg = `Штраф $${DEALERSHIP_REOPEN_FEE.toLocaleString()} сплачено — Автосалон знову відкрито!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - DEALERSHIP_REOPEN_FEE,
+      dealership: { status: 'active', daysUntilRent: 7 },
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function buyFactoryCar(state: PlayerState, modelId: string): ActionResult {
+  if (!isDealershipActive(state)) {
+    return {
+      state,
+      ok: false,
+      message: 'Автосалон не активний! Відкрийте або розблокуйте його у вкладці «Салон».',
+      eventType: 'warning',
+    };
+  }
+  if (state.garage.length >= state.garageCapacity) {
+    return {
+      state,
+      ok: false,
+      message: 'Гараж переповнений! Продайте або розширте гараж перед купівлею з фабрики.',
+      eventType: 'warning',
+    };
+  }
+  const model = CAR_MODELS.find((m) => m.id === modelId);
+  if (!model) {
+    return { state, ok: false, message: 'Модель авто не знайдено.', eventType: 'warning' };
+  }
+
+  const price = getFactoryCarPrice(model);
+  if (state.money < price) {
+    return {
+      state,
+      ok: false,
+      message: `Не вистачає $${price.toLocaleString()} для замовлення ${model.brand} ${model.name} з фабрики.`,
+      eventType: 'warning',
+    };
+  }
+
+  const factoryCar = buildCarInstance(model, {
+    isStolen: false,
+    condition: 100,
+    cleanliness: 100,
+    realMileage: 0,
+    displayedMileage: 0,
+    mileageRolledBack: false,
+    inspected: true,
+  });
+  factoryCar.purchasePrice = price;
+
+  const msg = `Доставлено з фабрики: новий ${model.brand} ${model.name} (0 км) за $${price.toLocaleString()}!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - price,
+      garage: [...state.garage, factoryCar],
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };

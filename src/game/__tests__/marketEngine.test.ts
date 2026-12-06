@@ -11,21 +11,33 @@ import { generateAlarmPuzzle, generateEcuPuzzle, getHeistPlan } from '../heistEn
 import {
   acquireShadowCar,
   advanceDay,
+  bribePolice,
+  buyFactoryCar,
   buyOlxCar,
   buyPerk,
   buySecondLife,
   completeSale,
   consumeSecondLife,
   createInitialState,
+  DEALERSHIP_OPEN_COST,
+  DEALERSHIP_REOPEN_FEE,
+  DEALERSHIP_WEEKLY_RENT,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
   forgeVin,
   getEffectiveInspectCost,
   getEffectiveOlxAskingPrice,
   getEffectiveSellBonus,
+  getEffectiveShadowAskingPrice,
+  getFactoryCarPrice,
+  getHeatMultiplier,
   getStoDiscount,
   inspectOlxListing,
+  isDealershipActive,
   listCarOnOlx,
+  openDealership,
+  payDealershipDebt,
+  reopenDealership,
   repairCar,
   rollbackMileage,
   setSecretBalance,
@@ -404,5 +416,57 @@ describe('marketEngine & replayability', () => {
     expect(spawned.state.garage).toHaveLength(1);
     expect(spawned.state.garage[0].modelId).toBe(firstCarModel.id);
     expect(spawned.state.garage[0].condition).toBe(100);
+  });
+
+  it('supports dealership opening, factory cars, discounts, black market markup, weekly rent, and 100% heat closure', () => {
+    let state = createInitialState('honest');
+    state = { ...state, money: 150000, shadowUnlocked: true };
+
+    const openRes = openDealership(state);
+    expect(openRes.ok).toBe(true);
+    state = openRes.state;
+    expect(state.money).toBe(150000 - DEALERSHIP_OPEN_COST);
+    expect(isDealershipActive(state)).toBe(true);
+
+    // -20% OLX discount & +20% Shadow markup + +20% heat multiplier
+    const olx = state.olxListings[0];
+    expect(getEffectiveOlxAskingPrice(olx, 'honest', true)).toBeLessThan(olx.askingPrice);
+    const shadow = state.shadowListings[0];
+    expect(getEffectiveShadowAskingPrice(shadow, state)).toBeGreaterThan(shadow.askingPrice);
+    expect(getHeatMultiplier(state)).toBeCloseTo(1.2, 2);
+
+    // Buy brand-new factory car (0 km, 100% condition, clean VIN)
+    const model = CAR_MODELS[0];
+    const factoryPrice = getFactoryCarPrice(model);
+    const factoryRes = buyFactoryCar(state, model.id);
+    expect(factoryRes.ok).toBe(true);
+    state = factoryRes.state;
+    expect(state.money).toBe(150000 - DEALERSHIP_OPEN_COST - factoryPrice);
+    expect(state.garage[0].realMileage).toBe(0);
+    expect(state.garage[0].condition).toBe(100);
+    expect(state.garage[0].vinClean).toBe(true);
+
+    // Advance 7 days to trigger $7,000 weekly rent; with $0 money it pauses for debt
+    state = { ...state, money: 0, dealership: { status: 'active', daysUntilRent: 1 } };
+    const rentFailDay = advanceDay(state);
+    expect(rentFailDay.state.dealership.status).toBe('paused_debt');
+
+    const paidRes = payDealershipDebt({ ...rentFailDay.state, money: DEALERSHIP_WEEKLY_RENT });
+    expect(paidRes.ok).toBe(true);
+    expect(paidRes.state.dealership.status).toBe('active');
+    expect(paidRes.state.money).toBe(0);
+
+    // Reaching 100% police heat closes dealership until heat < 40% and $25,000 fee paid
+    const hotState = { ...paidRes.state, policeHeat: 100, money: 50000 };
+    const heistFail = acquireShadowCar(hotState, hotState.shadowListings[0].id, false, false);
+    expect(heistFail.state.dealership.status).toBe('closed_heat');
+
+    const blockedReopen = reopenDealership(heistFail.state);
+    expect(blockedReopen.ok).toBe(false);
+
+    const cooled = bribePolice({ ...heistFail.state, policeHeat: 35, money: DEALERSHIP_REOPEN_FEE });
+    const reopened = reopenDealership({ ...cooled.state, policeHeat: 35, money: DEALERSHIP_REOPEN_FEE });
+    expect(reopened.ok).toBe(true);
+    expect(reopened.state.dealership.status).toBe('active');
   });
 });

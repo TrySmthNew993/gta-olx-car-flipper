@@ -19,6 +19,7 @@ interface OlxMarketplaceProps {
   playerMoney: number;
   inspectCost: number;
   originId: CareerOriginId;
+  dealershipActive?: boolean;
   garageFull: boolean;
   onInspect: (listingId: string) => void;
   onOpenBuyChat: (listing: MarketListing) => void;
@@ -29,6 +30,7 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
   playerMoney,
   inspectCost,
   originId,
+  dealershipActive = false,
   garageFull,
   onInspect,
   onOpenBuyChat,
@@ -51,16 +53,20 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
 
     if (sortBy === 'price_asc') {
       return [...list].sort(
-        (a, b) => getEffectiveOlxAskingPrice(a, originId) - getEffectiveOlxAskingPrice(b, originId)
+        (a, b) =>
+          getEffectiveOlxAskingPrice(a, originId, dealershipActive) -
+          getEffectiveOlxAskingPrice(b, originId, dealershipActive)
       );
     }
     if (sortBy === 'price_desc') {
       return [...list].sort(
-        (a, b) => getEffectiveOlxAskingPrice(b, originId) - getEffectiveOlxAskingPrice(a, originId)
+        (a, b) =>
+          getEffectiveOlxAskingPrice(b, originId, dealershipActive) -
+          getEffectiveOlxAskingPrice(a, originId, dealershipActive)
       );
     }
     return list;
-  }, [listings, search, classFilter, sortBy, originId]);
+  }, [listings, search, classFilter, sortBy, originId, dealershipActive]);
 
   return (
     <div className="space-y-5">
@@ -115,6 +121,13 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
         </div>
       )}
 
+      {/* Dealership Discount Notice */}
+      {dealershipActive && (
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-200">
+          Активний Автосалон: діє дилерська знижка -20% на всі б/у автомобілі OLX!
+        </div>
+      )}
+
       {/* Listings Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.map((listing) => {
@@ -150,7 +163,7 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
                   </div>
 
                   <span className="shrink-0 font-mono text-lg font-extrabold text-emerald-400">
-                    ${getEffectiveOlxAskingPrice(listing, originId).toLocaleString()}
+                    ${getEffectiveOlxAskingPrice(listing, originId, dealershipActive).toLocaleString()}
                   </span>
                 </div>
 

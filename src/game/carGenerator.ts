@@ -280,14 +280,16 @@ export function generateOffersForListing(
     hasVipShowroom?: boolean;
     originSellBonus?: number;
     offerCountDelta?: number;
+    dealershipActive?: boolean;
   }
 ): BuyerOffer[] {
   const fairValue = calculateMarketValue({ ...car, vinClean: true });
   const eventMult = options?.activeEvent?.priceMultiplierByClass?.[car.carClass] ?? 1.0;
   const vipMult = options?.hasVipShowroom ? 1.08 : 1.0;
   const originMult = 1 + (options?.originSellBonus ?? 0);
+  const dealershipMult = options?.dealershipActive ? 1.2 : 1.0;
 
-  const adjustedValue = fairValue * eventMult * vipMult * originMult;
+  const adjustedValue = fairValue * eventMult * vipMult * originMult * dealershipMult;
   const priceRatio = listing.askingPrice / Math.max(1, adjustedValue);
 
   let offerCount = listing.isTop ? randInt(2, 3) : randInt(1, 2);
@@ -324,8 +326,14 @@ export function generateOffersForListing(
     else if (buyerType === 'collector') offerFactor = randInt(96, 112) / 100;
     else if (buyerType === 'undercover') offerFactor = 1.0;
 
+    const canInstantBuy =
+      Boolean(options?.dealershipActive) &&
+      buyerType !== 'undercover' &&
+      listing.askingPrice <= adjustedValue * 1.45 &&
+      Math.random() < 0.35;
+
     const targetOffer =
-      buyerType === 'undercover'
+      buyerType === 'undercover' || canInstantBuy
         ? listing.askingPrice
         : Math.min(
             roundPrice(listing.askingPrice * 1.04),
@@ -338,8 +346,11 @@ export function generateOffersForListing(
       buyerType,
       offerPrice: Math.max(300, targetOffer),
       patience: buyerType === 'undercover' ? 100 : randInt(65, 95),
-      message: pick(BUYER_MESSAGES[buyerType]),
+      message: canInstantBuy
+        ? `Офіційний автосалон! Беру без торгу за вашою ціною $${listing.askingPrice.toLocaleString()}.`
+        : pick(BUYER_MESSAGES[buyerType]),
       resolved: false,
+      instantAccept: canInstantBuy,
     });
   }
 
