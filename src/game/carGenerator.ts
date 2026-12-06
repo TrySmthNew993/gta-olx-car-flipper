@@ -1,8 +1,10 @@
 import {
   BUYER_MESSAGES,
   BUYER_NAMES,
+  CAR_CLASS_LABELS,
   CAR_COLORS,
   CAR_MODELS,
+  MARKET_EVENTS,
   OLX_DESCRIPTIONS_BY_SELLER,
   OLX_TITLES_BY_SELLER,
   SELLER_NAMES,
@@ -15,6 +17,8 @@ import type {
   CarClass,
   CarInstance,
   CarModel,
+  Contract,
+  MarketEvent,
   MarketListing,
   PlayerListing,
   SellerType,
@@ -54,24 +58,13 @@ export function calculateMarketValue(car: CarInstance): number {
   const model = CAR_MODELS.find((m) => m.id === car.modelId);
   const base = model ? model.basePrice : 10000;
 
-  // Age modifier (newer years inside range are worth slightly more)
   const midYear = model ? (model.yearRange[0] + model.yearRange[1]) / 2 : 2016;
   const ageFactor = 1 + Math.max(-0.18, Math.min(0.22, (car.year - midYear) * 0.02));
-
-  // Condition modifier: 100% -> 1.15x, 50% -> 0.72x, 20% -> 0.45x
   const conditionFactor = 0.28 + (car.condition / 100) * 0.87;
-
-  // Cleanliness modifier: dirty car loses up to 10% perceived value
-  const cleanFactor = 0.90 + (car.cleanliness / 100) * 0.12;
-
-  // Mileage modifier: lower displayed mileage raises price slightly
+  const cleanFactor = 0.9 + (car.cleanliness / 100) * 0.12;
   const mileagePenalty = Math.min(0.25, (car.displayedMileage / 250000) * 0.18);
   const mileageFactor = 1.06 - mileagePenalty;
-
-  // Tuning bonus: +9% per tuning level
   const tuningFactor = 1 + car.tuningLevel * 0.09;
-
-  // Uncleaned stolen car sells for less on open market if flagged
   const stolenFactor = car.isStolen && !car.vinClean ? 0.65 : 1.0;
 
   const raw =
@@ -135,7 +128,7 @@ function createOlxListingFromModel(model: CarModel): MarketListing {
   else if (sellerRoll < 0.85) sellerType = 'flipper';
   else sellerType = 'shady';
 
-  const realMileage = randInt(25, 225) * 1000;
+  const realMileage = randInt(22, 225) * 1000;
   let displayedMileage = realMileage;
   let mileageRolledBack = false;
   let condition = randInt(52, 95);
@@ -194,6 +187,7 @@ function createOlxListingFromModel(model: CarModel): MarketListing {
 
 export function generateOlxListings(day: number, reputation: number, count = 12): MarketListing[] {
   const starterPool = CAR_MODELS.filter((m) => m.carClass === 'economy' || m.carClass === 'sedan');
+  const midPool = CAR_MODELS.filter((m) => m.carClass === 'sedan' || m.carClass === 'suv');
   const aspirationalPool = CAR_MODELS.filter(
     (m) => m.carClass === 'luxury' || m.carClass === 'supercar' || m.carClass === 'sports'
   );
@@ -201,26 +195,26 @@ export function generateOlxListings(day: number, reputation: number, count = 12)
   const progressPool = CAR_MODELS.filter((m) => allowed.includes(m.carClass));
 
   const chosenModels: CarModel[] = [];
-  // Guarantee at least 3 starter-friendly models & 3 aspirational luxury/supercar models
   const starterNeeded = Math.min(3, count);
-  const aspirationalNeeded = Math.min(3, Math.max(0, count - starterNeeded));
+  const midNeeded = Math.min(2, Math.max(0, count - starterNeeded));
+  const aspirationalNeeded = Math.min(3, Math.max(0, count - starterNeeded - midNeeded));
 
-  for (let i = 0; i < starterNeeded; i++) {
-    chosenModels.push(pick(starterPool));
-  }
-  for (let i = 0; i < aspirationalNeeded; i++) {
-    chosenModels.push(pick(aspirationalPool));
-  }
+  for (let i = 0; i < starterNeeded; i++) chosenModels.push(pick(starterPool));
+  for (let i = 0; i < midNeeded; i++) chosenModels.push(pick(midPool));
+  for (let i = 0; i < aspirationalNeeded; i++) chosenModels.push(pick(aspirationalPool));
   while (chosenModels.length < count) {
     chosenModels.push(pick(progressPool.length > 0 ? progressPool : CAR_MODELS));
   }
 
   const listings = chosenModels.map((model) => createOlxListingFromModel(model));
-  // Sort TOP listings slightly higher
   return listings.sort((a, b) => Number(b.isTop) - Number(a.isTop));
 }
 
-function createShadowListingFromModel(model: CarModel, maxTipPrice?: number): MarketListing {
+function createShadowListingFromModel(
+  model: CarModel,
+  shadowDiscount = 0,
+  maxTipPrice?: number
+): MarketListing {
   const realMileage = randInt(12, 125) * 1000;
   const car = buildCarInstance(model, {
     isStolen: true,
@@ -233,7 +227,8 @@ function createShadowListingFromModel(model: CarModel, maxTipPrice?: number): Ma
   });
 
   const cleanValue = calculateMarketValue({ ...car, vinClean: true });
-  let tipPrice = Math.max(300, roundPrice(cleanValue * (randInt(20, 34) / 100)));
+  const discountMult = Math.max(0.5, 1 - shadowDiscount);
+  let tipPrice = Math.max(300, roundPrice(cleanValue * (randInt(20, 32) / 100) * discountMult));
   if (maxTipPrice !== undefined) {
     tipPrice = Math.min(tipPrice, maxTipPrice);
   }
@@ -252,35 +247,25 @@ function createShadowListingFromModel(model: CarModel, maxTipPrice?: number): Ma
   };
 }
 
-export function generateShadowListings(day: number, count = 6): MarketListing[] {
-  const starterShadowPool = CAR_MODELS.filter(
-    (m) => m.carClass === 'economy' || m.carClass === 'sedan'
-  );
-  const midShadowPool = CAR_MODELS.filter(
-    (m) => m.carClass === 'suv' || m.carClass === 'muscle' || m.carClass === 'sports'
-  );
-  const eliteShadowPool = CAR_MODELS.filter(
-    (m) => m.carClass === 'luxury' || m.carClass === 'supercar'
-  );
+export function generateShadowListings(
+  day: number,
+  count = 6,
+  shadowDiscount = 0
+): MarketListing[] {
+  const tier1Pool = CAR_MODELS.filter((m) => m.basePrice < 12000);
+  const tier2Pool = CAR_MODELS.filter((m) => m.basePrice >= 12000 && m.basePrice < 35000);
+  const tier3Pool = CAR_MODELS.filter((m) => m.basePrice >= 35000 && m.basePrice < 85000);
+  const tier4Pool = CAR_MODELS.filter((m) => m.basePrice >= 85000);
 
   const listings: MarketListing[] = [];
-  if (count >= 1) {
-    listings.push(createShadowListingFromModel(pick(starterShadowPool), 4500));
-  }
-  if (count >= 2) {
-    listings.push(createShadowListingFromModel(pick(midShadowPool)));
-  }
-  if (count >= 3) {
-    listings.push(createShadowListingFromModel(pick(eliteShadowPool)));
-  }
+  if (count >= 1) listings.push(createShadowListingFromModel(pick(tier1Pool), shadowDiscount, 3500));
+  if (count >= 2) listings.push(createShadowListingFromModel(pick(tier2Pool), shadowDiscount));
+  if (count >= 3) listings.push(createShadowListingFromModel(pick(tier3Pool), shadowDiscount));
+  if (count >= 4) listings.push(createShadowListingFromModel(pick(tier4Pool), shadowDiscount));
 
-  const fullPool =
-    day >= 2
-      ? [...starterShadowPool, ...midShadowPool, ...eliteShadowPool]
-      : [...starterShadowPool, ...midShadowPool, ...eliteShadowPool];
-
+  const fullPool = day >= 2 ? CAR_MODELS : [...tier1Pool, ...tier2Pool, ...tier3Pool, ...tier4Pool];
   while (listings.length < count) {
-    listings.push(createShadowListingFromModel(pick(fullPool)));
+    listings.push(createShadowListingFromModel(pick(fullPool), shadowDiscount));
   }
 
   return listings;
@@ -289,15 +274,26 @@ export function generateShadowListings(day: number, count = 6): MarketListing[] 
 export function generateOffersForListing(
   car: CarInstance,
   listing: PlayerListing,
-  reputation: number
+  reputation: number,
+  options?: {
+    activeEvent?: MarketEvent;
+    hasVipShowroom?: boolean;
+    originSellBonus?: number;
+  }
 ): BuyerOffer[] {
   const fairValue = calculateMarketValue({ ...car, vinClean: true });
-  const priceRatio = listing.askingPrice / Math.max(1, fairValue);
+  const eventMult = options?.activeEvent?.priceMultiplierByClass?.[car.carClass] ?? 1.0;
+  const vipMult = options?.hasVipShowroom ? 1.08 : 1.0;
+  const originMult = 1 + (options?.originSellBonus ?? 0);
+
+  const adjustedValue = fairValue * eventMult * vipMult * originMult;
+  const priceRatio = listing.askingPrice / Math.max(1, adjustedValue);
 
   let offerCount = listing.isTop ? randInt(2, 3) : randInt(1, 2);
   if (priceRatio > 1.38) offerCount = Math.random() < 0.4 ? 1 : 0;
 
   const repBonus = (reputation - 3.0) * 0.04;
+  const collectorChanceShift = options?.hasVipShowroom ? 0.12 : 0;
   const offers: BuyerOffer[] = [];
 
   for (let i = 0; i < offerCount; i++) {
@@ -306,9 +302,9 @@ export function generateOffersForListing(
 
     if (car.isStolen && !car.vinClean && roll < 0.38) {
       buyerType = 'undercover';
-    } else if (roll < 0.35) {
+    } else if (roll < Math.max(0.15, 0.35 - collectorChanceShift)) {
       buyerType = 'budget';
-    } else if (roll < 0.78) {
+    } else if (roll < 0.78 - collectorChanceShift) {
       buyerType = 'normal';
     } else {
       buyerType = 'collector';
@@ -325,7 +321,7 @@ export function generateOffersForListing(
         ? listing.askingPrice
         : Math.min(
             roundPrice(listing.askingPrice * 1.04),
-            roundPrice(fairValue * (offerFactor + repBonus))
+            roundPrice(adjustedValue * (offerFactor + repBonus))
           );
 
     offers.push({
@@ -340,4 +336,89 @@ export function generateOffersForListing(
   }
 
   return offers;
+}
+
+export function rollMarketEvent(day: number): MarketEvent {
+  if (day <= 1) {
+    // Day 1 starts with calm or a positive market event
+    const friendly = MARKET_EVENTS.filter((e) => e.kind !== 'danger');
+    return pick(friendly);
+  }
+  return pick(MARKET_EVENTS);
+}
+
+export function generateContract(day: number, reputation: number): Contract {
+  const templates: (() => Contract)[] = [
+    () => ({
+      id: generateUid('ctr'),
+      title: 'Швидкий обіг',
+      description: 'Продайте 2 будь-які авто в хорошому стані (85%+).',
+      type: 'sell_any',
+      minCondition: 85,
+      targetCount: 2,
+      progress: 0,
+      rewardMoney: 1800,
+      rewardRep: 0.25,
+      completed: false,
+    }),
+    () => {
+      const targetClass: CarClass = pick(
+        day >= 4 || reputation >= 3.9 ? ['sedan', 'suv', 'luxury', 'sports'] : ['sedan', 'suv']
+      );
+      const isHigh = targetClass === 'luxury' || targetClass === 'sports';
+      return {
+        id: generateUid('ctr'),
+        title: `Запит дилера: ${CAR_CLASS_LABELS[targetClass]}`,
+        description: `Продайте авто класу «${CAR_CLASS_LABELS[targetClass]}» на OLX.`,
+        type: 'sell_class',
+        targetClass,
+        targetCount: 1,
+        progress: 0,
+        rewardMoney: isHigh ? 6500 : 2400,
+        rewardRep: 0.3,
+        completed: false,
+      };
+    },
+    () => ({
+      id: generateUid('ctr'),
+      title: 'Тюнінг-ательє',
+      description: 'Продайте авто з тюнінгом мінімум Stage 2.',
+      type: 'sell_tuned',
+      minTuning: 2,
+      targetCount: 1,
+      progress: 0,
+      rewardMoney: 2800,
+      rewardRep: 0.25,
+      completed: false,
+    }),
+    () => ({
+      id: generateUid('ctr'),
+      title: 'Чистий слід',
+      description: 'Продайте викрадене авто з перебитим VIN без підстави.',
+      type: 'sell_clean_stolen',
+      requireStolenClean: true,
+      targetCount: 1,
+      progress: 0,
+      rewardMoney: 3500,
+      rewardRep: 0.2,
+      completed: false,
+    }),
+    () => {
+      const targetProfit = day >= 5 ? 8000 : 2500;
+      return {
+        id: generateUid('ctr'),
+        title: 'Жирний навар',
+        description: `Заробіть не менше $${targetProfit.toLocaleString()} чистого профіту на одній угоді.`,
+        type: 'profit_deal',
+        minProfit: targetProfit,
+        targetCount: 1,
+        progress: 0,
+        rewardMoney: Math.round(targetProfit * 0.7),
+        rewardRep: 0.35,
+        completed: false,
+      };
+    },
+  ];
+
+  return pick(templates)();
 }

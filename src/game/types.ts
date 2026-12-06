@@ -90,11 +90,125 @@ export interface GameLogEntry {
   text: string;
 }
 
+export type CareerOriginId = 'honest' | 'phantom' | 'pechersk' | 'hardcore';
+
+export type PerkId =
+  | 'sto_discount'
+  | 'free_vin'
+  | 'pro_cracker'
+  | 'police_insider'
+  | 'vip_showroom';
+
+export interface CareerOrigin {
+  id: CareerOriginId;
+  title: string;
+  subtitle: string;
+  badge: string;
+  description: string;
+  startMoney: number;
+  startReputation: number;
+  startGarageCapacity: number;
+  startPerks: PerkId[];
+  stoDiscountBonus: number; // e.g. 0.25 = 25% off
+  heatMultiplier: number; // e.g. 0.75 = 25% less heat
+  sellPriceBonus: number; // e.g. 0.05 = +5% offers
+}
+
+export type MarketEventId =
+  | 'calm'
+  | 'luxury_boom'
+  | 'sedan_rush'
+  | 'suv_winter'
+  | 'police_crackdown'
+  | 'sto_sale'
+  | 'shadow_night'
+  | 'supercar_expo';
+
+export interface MarketEvent {
+  id: MarketEventId;
+  title: string;
+  description: string;
+  kind: 'neutral' | 'positive' | 'danger';
+  priceMultiplierByClass?: Partial<Record<CarClass, number>>;
+  stoDiscount?: number;
+  heatMultiplier?: number;
+  shadowDiscount?: number;
+}
+
+export type ContractType =
+  | 'sell_any'
+  | 'sell_class'
+  | 'sell_tuned'
+  | 'sell_clean_stolen'
+  | 'profit_deal';
+
+export interface Contract {
+  id: string;
+  title: string;
+  description: string;
+  type: ContractType;
+  targetClass?: CarClass;
+  minCondition?: number;
+  minTuning?: number;
+  minProfit?: number;
+  requireStolenClean?: boolean;
+  targetCount: number;
+  progress: number;
+  rewardMoney: number;
+  rewardRep: number;
+  completed: boolean;
+}
+
+export interface PerkDefinition {
+  id: PerkId;
+  title: string;
+  description: string;
+  cost: number;
+  icon: string;
+}
+
+export interface AchievementDefinition {
+  id: string;
+  title: string;
+  description: string;
+  rewardMoney: number;
+}
+
+export type HeistStageType = 'lockpick' | 'key_clone' | 'alarm_wires' | 'gps_jammer';
+
+export interface HeistPlan {
+  securityLevel: 1 | 2 | 3 | 4;
+  label: string;
+  stages: HeistStageType[];
+  difficulty: number; // 1.0 - 4.0
+  heatOnSuccess: number;
+  heatOnFail: number;
+}
+
+export interface AlarmWire {
+  id: string;
+  colorName: string;
+  colorHex: string;
+  label: string;
+}
+
+export interface AlarmPuzzle {
+  wires: AlarmWire[];
+  clue: string;
+  requiredOrder: string[]; // wire ids to cut in order
+}
+
 export interface PlayerStats {
   carsSold: number;
   totalProfit: number;
   stolenSold: number;
   raidsSurvived: number;
+  contractsCompleted: number;
+  heistsWon: number;
+  heistsFailed: number;
+  luxurySold: number;
+  supercarsSold: number;
+  bestDealProfit: number;
 }
 
 export interface PlayerState {
@@ -103,6 +217,11 @@ export interface PlayerState {
   reputation: number; // 1.0 - 5.0
   policeHeat: number; // 0 - 100 (0-5 stars)
   garageCapacity: number;
+  origin: CareerOriginId;
+  activeEvent: MarketEvent;
+  contracts: Contract[];
+  perks: PerkId[];
+  achievements: string[];
   garage: CarInstance[];
   playerListings: PlayerListing[];
   olxListings: MarketListing[];

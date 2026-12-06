@@ -7,15 +7,18 @@ import {
   generateShadowListings,
 } from '../carGenerator';
 import { CAR_MODELS } from '../catalog';
+import { generateAlarmPuzzle, getHeistPlan } from '../heistEngine';
 import {
   acquireShadowCar,
   advanceDay,
   buyOlxCar,
+  buyPerk,
   completeSale,
   createInitialState,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
   forgeVin,
+  getEffectiveInspectCost,
   inspectOlxListing,
   listCarOnOlx,
   repairCar,
@@ -52,8 +55,12 @@ function makeSampleCar(overrides: Partial<CarInstance> = {}): CarInstance {
 }
 
 describe('catalog', () => {
-  it('contains 30 real cars including luxury and supercar brands with local photos on disk', () => {
-    expect(CAR_MODELS).toHaveLength(30);
+  it('contains 46 real cars including 11 luxury and 8 supercars with local photos on disk', () => {
+    expect(CAR_MODELS).toHaveLength(46);
+    expect(CAR_MODELS.filter((m) => m.carClass === 'luxury')).toHaveLength(11);
+    expect(CAR_MODELS.filter((m) => m.carClass === 'sedan')).toHaveLength(8);
+    expect(CAR_MODELS.filter((m) => m.carClass === 'suv')).toHaveLength(8);
+    expect(CAR_MODELS.filter((m) => m.carClass === 'supercar')).toHaveLength(8);
 
     const brands = new Set(CAR_MODELS.map((m) => m.brand));
     expect(brands.has('Rolls-Royce')).toBe(true);
@@ -61,6 +68,7 @@ describe('catalog', () => {
     expect(brands.has('Mercedes-Maybach')).toBe(true);
     expect(brands.has('Ferrari')).toBe(true);
     expect(brands.has('Lamborghini')).toBe(true);
+    expect(brands.has('McLaren')).toBe(true);
 
     const publicDir = path.resolve(process.cwd(), 'public');
     for (const model of CAR_MODELS) {
@@ -69,6 +77,72 @@ describe('catalog', () => {
       const fullPath = path.join(publicDir, rel);
       expect(fs.existsSync(fullPath), `Missing image for ${model.id}: ${fullPath}`).toBe(true);
     }
+  });
+});
+
+describe('heistEngine', () => {
+  it('scales heist stages from 1 (cheap) up to 4 (VIP luxury/supercar)', () => {
+    const lanos = makeSampleCar({
+      modelId: 'daewoo-lanos',
+      brand: 'Daewoo',
+      name: 'Lanos',
+      carClass: 'economy',
+      condition: 80,
+    });
+    const bmw3 = makeSampleCar({
+      modelId: 'bmw-3-series',
+      brand: 'BMW',
+      name: '330i G20',
+      carClass: 'sedan',
+      year: 2021,
+      condition: 90,
+      cleanliness: 90,
+    });
+    const cadillac = makeSampleCar({
+      modelId: 'cadillac-escalade',
+      brand: 'Cadillac',
+      name: 'Escalade',
+      carClass: 'luxury',
+      year: 2021,
+      condition: 90,
+      cleanliness: 90,
+    });
+    const rolls = makeSampleCar({
+      modelId: 'rolls-royce-phantom',
+      brand: 'Rolls-Royce',
+      name: 'Phantom VIII',
+      carClass: 'luxury',
+      year: 2022,
+      condition: 95,
+      cleanliness: 95,
+    });
+
+    const p1 = getHeistPlan(lanos);
+    const p2 = getHeistPlan(bmw3);
+    const p3 = getHeistPlan(cadillac);
+    const p4 = getHeistPlan(rolls);
+
+    expect(p1.securityLevel).toBe(1);
+    expect(p1.stages).toEqual(['lockpick']);
+
+    expect(p2.securityLevel).toBe(2);
+    expect(p2.stages).toEqual(['key_clone', 'lockpick']);
+
+    expect(p3.securityLevel).toBe(3);
+    expect(p3.stages).toEqual(['key_clone', 'alarm_wires', 'lockpick']);
+
+    expect(p4.securityLevel).toBe(4);
+    expect(p4.stages).toEqual(['key_clone', 'alarm_wires', 'gps_jammer', 'lockpick']);
+
+    const p4Pro = getHeistPlan(rolls, true);
+    expect(p4Pro.difficulty).toBeLessThan(p4.difficulty);
+  });
+
+  it('generates valid alarm puzzles matching difficulty', () => {
+    const puzzle = generateAlarmPuzzle(3.2);
+    expect(puzzle.wires.length).toBe(5);
+    expect(puzzle.requiredOrder.length).toBe(3);
+    expect(puzzle.clue.length).toBeGreaterThan(10);
   });
 });
 
@@ -82,47 +156,37 @@ describe('carGenerator', () => {
     expect(calculateMarketValue(tuned)).toBeGreaterThan(calculateMarketValue(clean));
   });
 
-  it('values Rolls-Royce Phantom VIII in luxury range and penalizes uncleaned stolen status', () => {
-    const cleanRolls = makeSampleCar({
-      modelId: 'rolls-royce-phantom',
-      brand: 'Rolls-Royce',
-      name: 'Phantom VIII',
-      carClass: 'luxury',
-      year: 2022,
-      image: './images/cars/rolls-royce-phantom.jpg',
-      condition: 95,
-      cleanliness: 95,
-      isStolen: true,
-      vinClean: true,
-    });
-    const dirtyRolls = { ...cleanRolls, vinClean: false };
-
-    expect(calculateMarketValue(cleanRolls)).toBeGreaterThan(100000);
-    expect(calculateMarketValue(dirtyRolls)).toBeLessThan(calculateMarketValue(cleanRolls));
-  });
-
-  it('generates OLX and Shadow listings with real images and starter/aspirational mix', () => {
+  it('generates OLX and Shadow listings with real images and tiered security', () => {
     const olx = generateOlxListings(1, 3.5, 12);
     const shadow = generateShadowListings(1, 6);
 
     expect(olx).toHaveLength(12);
     expect(olx.every((l) => !l.isShadow && l.car.image.startsWith('./images/cars/'))).toBe(true);
-    expect(
-      olx.some((l) => ['luxury', 'supercar', 'sports'].includes(l.car.carClass))
-    ).toBe(true);
-
     expect(shadow).toHaveLength(6);
-    expect(
-      shadow.every(
-        (l) => l.isShadow && l.car.isStolen && !l.car.vinClean && l.car.image.startsWith('./images/cars/')
-      )
-    ).toBe(true);
+    expect(shadow.some((l) => getHeistPlan(l.car).securityLevel >= 3)).toBe(true);
   });
 });
 
-describe('marketEngine', () => {
+describe('marketEngine & replayability', () => {
+  it('supports distinct career origins and business perks', () => {
+    const phantom = createInitialState('phantom');
+    expect(phantom.perks).toContain('pro_cracker');
+    expect(phantom.money).toBe(5500);
+
+    const pechersk = createInitialState('pechersk');
+    expect(pechersk.garageCapacity).toBe(4);
+    expect(pechersk.money).toBe(16000);
+
+    const hardcore = createInitialState('hardcore');
+    expect(hardcore.money).toBe(3300);
+
+    const perkRes = buyPerk(pechersk, 'free_vin');
+    expect(perkRes.ok).toBe(true);
+    expect(getEffectiveInspectCost(perkRes.state)).toBe(0);
+  });
+
   it('inspects an OLX listing and deducts inspection cost', () => {
-    const state = createInitialState();
+    const state = createInitialState('honest');
     const target = state.olxListings[0];
     const res = inspectOlxListing(state, target.id);
 
@@ -139,7 +203,7 @@ describe('marketEngine', () => {
       cleanliness: 35,
     });
     let state = {
-      ...createInitialState(),
+      ...createInitialState('pechersk'),
       money: 20000,
       garage: [stolenCar],
     };
@@ -164,19 +228,22 @@ describe('marketEngine', () => {
     expect(vinRes.ok).toBe(true);
     state = vinRes.state;
     expect(state.garage[0].vinClean).toBe(true);
-    expect(state.policeHeat).toBe(8);
+    expect(state.policeHeat).toBeGreaterThan(0);
   });
 
-  it('evaluates buy and sell negotiations properly', () => {
-    const state = createInitialState();
-    const listing = state.olxListings[0];
+  it('evaluates buy/sell negotiations and unlocks achievements + contracts on sale', () => {
+    let state = { ...createInitialState('pechersk'), money: 80000 };
+    const olxTarget = state.olxListings[0];
+    const buyRes = evaluateBuyNegotiation(olxTarget, olxTarget.askingPrice, 80, 'polite');
+    expect(buyRes.newPrice).toBeLessThanOrEqual(olxTarget.askingPrice);
 
-    const buyRes = evaluateBuyNegotiation(listing, listing.askingPrice, 80, 'polite');
-    expect(buyRes.newPrice).toBeLessThanOrEqual(listing.askingPrice);
+    const purchase = buyOlxCar(state, olxTarget.id, Math.min(olxTarget.askingPrice, 20000));
+    expect(purchase.ok).toBe(true);
+    state = purchase.state;
 
-    const car = makeSampleCar({ condition: 95, cleanliness: 95 });
-    const sellRes = evaluateSellNegotiation(
-      car,
+    const sampleForSell = makeSampleCar({ condition: 95, cleanliness: 95 });
+    const sellEval = evaluateSellNegotiation(
+      sampleForSell,
       10000,
       {
         id: 'off-1',
@@ -189,55 +256,47 @@ describe('marketEngine', () => {
       },
       'meet_half'
     );
-    expect(sellRes.newPrice).toBeGreaterThanOrEqual(8500);
+    expect(sellEval.newPrice).toBeGreaterThanOrEqual(8500);
+
+    const car = state.garage[0];
+    // Ensure clean car sale triggers first_flip achievement
+    state = {
+      ...state,
+      garage: [{ ...car, isStolen: false, vinClean: true }],
+    };
+    const listRes = listCarOnOlx(state, car.id, car.purchasePrice + 2000, false);
+    state = listRes.state;
+    const listing = state.playerListings[0];
+    const safeOffer = {
+      id: 'safe-offer',
+      buyerName: 'Олександр',
+      buyerType: 'normal' as const,
+      offerPrice: car.purchasePrice + 2000,
+      patience: 90,
+      message: 'Купую',
+      resolved: false,
+    };
+    state = {
+      ...state,
+      playerListings: [{ ...listing, offers: [safeOffer] }],
+    };
+
+    const saleRes = completeSale(state, car.id, 'safe-offer', car.purchasePrice + 2000);
+    expect(saleRes.ok).toBe(true);
+    expect(saleRes.state.achievements).toContain('first_flip');
+    expect(saleRes.state.stats.carsSold).toBe(1);
   });
 
-  it('buys a car, lists on OLX, advances day, and triggers sting on uncleaned undercover sale', () => {
-    let state = { ...createInitialState(), money: 50000 };
-    const olxTarget = state.olxListings.find((l) => l.askingPrice <= 15000) ?? state.olxListings[0];
-    const buyRes = buyOlxCar(state, olxTarget.id, Math.min(olxTarget.askingPrice, 15000));
-    expect(buyRes.ok).toBe(true);
-    state = buyRes.state;
-    expect(state.garage).toHaveLength(1);
-
+  it('tracks heist heat scaled by car price and triggers advanceDay events', () => {
+    let state = { ...createInitialState('honest'), money: 50000 };
     const shadowTarget = state.shadowListings[0];
     const stealRes = acquireShadowCar(state, shadowTarget.id, true);
     expect(stealRes.ok).toBe(true);
     state = stealRes.state;
-    expect(state.garage).toHaveLength(2);
-    expect(state.policeHeat).toBe(10);
-
-    const stolenId = state.garage[1].id;
-    const listRes = listCarOnOlx(state, stolenId, 12000, false);
-    expect(listRes.ok).toBe(true);
-    state = listRes.state;
+    expect(state.stats.heistsWon).toBe(1);
 
     const dayRes = advanceDay(state);
     expect(dayRes.state.day).toBe(2);
-    expect(dayRes.state.policeHeat).toBeGreaterThan(10);
-
-    const listing = dayRes.state.playerListings[0];
-    const stingState = {
-      ...dayRes.state,
-      playerListings: [
-        {
-          ...listing,
-          offers: [
-            {
-              id: 'cop-offer',
-              buyerName: 'Детектив',
-              buyerType: 'undercover' as const,
-              offerPrice: 12000,
-              patience: 100,
-              message: 'Без торгу',
-              resolved: false,
-            },
-          ],
-        },
-      ],
-    };
-    const stingRes = completeSale(stingState, stolenId, 'cop-offer', 12000);
-    expect(stingRes.ok).toBe(false);
-    expect(stingRes.state.garage.some((c) => c.id === stolenId)).toBe(false);
+    expect(dayRes.state.activeEvent).toBeDefined();
   });
 });

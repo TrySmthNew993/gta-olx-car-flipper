@@ -31,6 +31,7 @@ interface GarageViewProps {
   garageCapacity: number;
   playerListings: PlayerListing[];
   playerMoney: number;
+  stoDiscount: number;
   onWash: (carId: string) => void;
   onRepair: (carId: string) => void;
   onTune: (carId: string) => void;
@@ -46,6 +47,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
   garageCapacity,
   playerListings,
   playerMoney,
+  stoDiscount,
   onWash,
   onRepair,
   onTune,
@@ -58,6 +60,8 @@ export const GarageView: React.FC<GarageViewProps> = ({
   const [priceDrafts, setPriceDrafts] = useState<Record<string, number>>({});
   const [topDrafts, setTopDrafts] = useState<Record<string, boolean>>({});
   const upgradeCost = getGarageUpgradeCost(garageCapacity);
+  const washCost = Math.max(40, Math.round((WASH_COST * (1 - stoDiscount)) / 10) * 10);
+  const repaintCost = Math.max(120, Math.round((REPAINT_COST * (1 - stoDiscount)) / 25) * 25);
 
   return (
     <div className="space-y-5">
@@ -96,8 +100,8 @@ export const GarageView: React.FC<GarageViewProps> = ({
           {garage.map((car) => {
             const isListed = playerListings.some((l) => l.carId === car.id);
             const fairValue = calculateMarketValue({ ...car, vinClean: true });
-            const repairCost = getRepairCost(car);
-            const tuningCost = getTuningCost(car);
+            const repairCost = getRepairCost(car, stoDiscount);
+            const tuningCost = getTuningCost(car, stoDiscount);
             const forgeCost = getForgeVinCost(car);
             const defaultAsk = Math.round((fairValue * 1.12) / 50) * 50;
             const askingPrice = priceDrafts[car.id] ?? defaultAsk;
@@ -191,11 +195,11 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <button
                       onClick={() => onWash(car.id)}
-                      disabled={isListed || car.cleanliness >= 100 || playerMoney < WASH_COST}
+                      disabled={isListed || car.cleanliness >= 100 || playerMoney < washCost}
                       className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Droplets className="h-3.5 w-3.5 text-sky-400" />
-                      {car.cleanliness >= 100 ? 'Чиста' : `Мийка $${WASH_COST}`}
+                      {car.cleanliness >= 100 ? 'Чиста' : `Мийка $${washCost}`}
                     </button>
 
                     <button
@@ -220,11 +224,11 @@ export const GarageView: React.FC<GarageViewProps> = ({
 
                     <button
                       onClick={() => onRepaint(car.id)}
-                      disabled={isListed || playerMoney < REPAINT_COST}
+                      disabled={isListed || playerMoney < repaintCost}
                       className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Paintbrush className="h-3.5 w-3.5 text-teal-400" />
-                      Фарбування ${REPAINT_COST}
+                      Фарбування ${repaintCost}
                     </button>
 
                     <button

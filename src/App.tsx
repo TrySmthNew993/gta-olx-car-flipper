@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import {
+  Briefcase,
   Car,
-  History,
-  MessageSquare,
+  Flame,
   ShoppingBag,
   Skull,
   Tag,
-  TrendingUp,
 } from 'lucide-react';
+import { BusinessHubView } from './components/BusinessHubView';
 import { GarageView } from './components/GarageView';
 import { LockpickModal } from './components/LockpickModal';
 import { MyListingsView } from './components/MyListingsView';
 import { NegotiationModal } from './components/NegotiationModal';
 import { OlxMarketplace } from './components/OlxMarketplace';
+import { OriginSelectModal } from './components/OriginSelectModal';
 import { ShadowMarket } from './components/ShadowMarket';
 import { TopHud } from './components/TopHud';
 import {
@@ -20,9 +21,12 @@ import {
   advanceDay,
   bribePolice,
   buyOlxCar,
+  buyPerk,
   completeSale,
   createInitialState,
   forgeVin,
+  getEffectiveInspectCost,
+  getStoDiscount,
   inspectOlxListing,
   listCarOnOlx,
   rejectBuyerOffer,
@@ -44,14 +48,18 @@ import type {
   PlayerState,
 } from './game/types';
 
-type TabKey = 'olx' | 'shadow' | 'garage' | 'listings' | 'log';
+type TabKey = 'olx' | 'shadow' | 'garage' | 'listings' | 'business';
 
 function loadSavedState(): PlayerState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as PlayerState;
-    if (typeof parsed.money !== 'number' || !Array.isArray(parsed.olxListings)) {
+    if (
+      typeof parsed.money !== 'number' ||
+      !Array.isArray(parsed.olxListings) ||
+      !Array.isArray(parsed.contracts)
+    ) {
       return createInitialState();
     }
     return parsed;
@@ -63,9 +71,10 @@ function loadSavedState(): PlayerState {
 export function App() {
   const [state, setState] = useState<PlayerState>(loadSavedState);
   const [activeTab, setActiveTab] = useState<TabKey>('olx');
-  const [toast, setToast] = useState<{ text: string; type: 'info' | 'profit' | 'warning' | 'danger' } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    text: string;
+    type: 'info' | 'profit' | 'warning' | 'danger';
+  } | null>(null);
   const [lockpickTarget, setLockpickTarget] = useState<MarketListing | null>(null);
   const [buyChatTarget, setBuyChatTarget] = useState<MarketListing | null>(null);
   const [sellChatTarget, setSellChatTarget] = useState<{
@@ -73,6 +82,7 @@ export function App() {
     listing: PlayerListing;
     offer: BuyerOffer;
   } | null>(null);
+  const [showOriginModal, setShowOriginModal] = useState(false);
 
   useEffect(() => {
     try {
@@ -92,6 +102,9 @@ export function App() {
 
   const totalOffers = state.playerListings.reduce((acc, l) => acc + l.offers.length, 0);
   const garageFull = state.garage.length >= state.garageCapacity;
+  const hasProCracker = state.perks.includes('pro_cracker');
+  const inspectCost = getEffectiveInspectCost(state);
+  const stoDiscount = getStoDiscount(state);
 
   const tabs: {
     key: TabKey;
@@ -123,12 +136,20 @@ export function App() {
       badge: totalOffers > 0 ? totalOffers : undefined,
     },
     {
-      key: 'log',
-      label: 'Журнал і Статистика',
-      mobileLabel: 'Лог',
-      icon: <History className="h-4 w-4" />,
+      key: 'business',
+      label: 'Бізнес і Контракти',
+      mobileLabel: 'Бізнес',
+      icon: <Briefcase className="h-4 w-4 text-amber-400" />,
+      badge: state.contracts.length,
     },
   ];
+
+  const eventBannerStyle =
+    state.activeEvent.kind === 'danger'
+      ? 'border-rose-500/40 bg-rose-950/35 text-rose-200'
+      : state.activeEvent.kind === 'positive'
+      ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-200'
+      : 'border-slate-800 bg-slate-900/70 text-slate-300';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -136,15 +157,28 @@ export function App() {
         state={state}
         onAdvanceDay={() => applyResult(advanceDay(state))}
         onBribePolice={() => applyResult(bribePolice(state))}
-        onResetGame={() => {
-          const fresh = createInitialState();
-          setState(fresh);
-          setActiveTab('olx');
-          setToast({ text: 'Почато нову карʼєру перекупа!', type: 'info' });
-        }}
+        onResetGame={() => setShowOriginModal(true)}
       />
 
       <main className="mx-auto max-w-7xl px-3 py-3 pb-24 sm:px-4 sm:py-5 md:pb-8">
+        {/* Daily Market Event Banner */}
+        <div
+          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${eventBannerStyle}`}
+        >
+          <div className="flex items-center gap-2">
+            <Flame className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>
+              <strong className="font-bold">Подія дня: {state.activeEvent.title}.</strong>{' '}
+              <span className="opacity-85">{state.activeEvent.description}</span>
+            </span>
+          </div>
+          {stoDiscount > 0 && (
+            <span className="rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
+              Знижка СТО -{Math.round(stoDiscount * 100)}%
+            </span>
+          )}
+        </div>
+
         {/* Toast / Event Notification */}
         {toast && (
           <div
@@ -179,7 +213,7 @@ export function App() {
                 className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
                   active
                     ? tab.key === 'shadow'
-                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/50'
+                      ? 'border border-rose-500/50 bg-rose-500/20 text-rose-300'
                       : 'bg-teal-500 text-slate-950 shadow-md shadow-teal-500/20'
                     : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:text-white'
                 }`}
@@ -209,6 +243,7 @@ export function App() {
           <OlxMarketplace
             listings={state.olxListings}
             playerMoney={state.money}
+            inspectCost={inspectCost}
             garageFull={garageFull}
             onInspect={(id) => applyResult(inspectOlxListing(state, id))}
             onOpenBuyChat={(listing) => setBuyChatTarget(listing)}
@@ -220,6 +255,7 @@ export function App() {
             listings={state.shadowListings}
             playerMoney={state.money}
             garageFull={garageFull}
+            hasProCracker={hasProCracker}
             onStartSteal={(listing) => setLockpickTarget(listing)}
           />
         )}
@@ -230,6 +266,7 @@ export function App() {
             garageCapacity={state.garageCapacity}
             playerListings={state.playerListings}
             playerMoney={state.money}
+            stoDiscount={stoDiscount}
             onWash={(id) => applyResult(washCar(state, id))}
             onRepair={(id) => applyResult(repairCar(state, id))}
             onTune={(id) => applyResult(tuneCar(state, id))}
@@ -255,70 +292,11 @@ export function App() {
           />
         )}
 
-        {activeTab === 'log' && (
-          <div className="space-y-4 sm:space-y-5">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-                <span className="text-xs text-slate-400">Продано авто</span>
-                <p className="mt-1 text-xl font-black text-white sm:text-2xl">{state.stats.carsSold}</p>
-              </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-                <span className="text-xs text-slate-400">Чистий профіт</span>
-                <p
-                  className={`mt-1 flex items-center gap-1 font-mono text-xl font-black sm:text-2xl ${
-                    state.stats.totalProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5" />
-                  ${state.stats.totalProfit.toLocaleString()}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-                <span className="text-xs text-slate-400">Тіньових перепродажів</span>
-                <p className="mt-1 text-xl font-black text-amber-400 sm:text-2xl">
-                  {state.stats.stolenSold}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-                <span className="text-xs text-slate-400">Пережито рейдів</span>
-                <p className="mt-1 text-xl font-black text-sky-400 sm:text-2xl">
-                  {state.stats.raidsSurvived}
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3.5 sm:p-4">
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-                <MessageSquare className="h-4 w-4 text-teal-400" />
-                Останні події
-              </h3>
-              <div className="space-y-2">
-                {state.historyLog.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-start gap-2.5 rounded-xl bg-slate-950/70 px-3 py-2 text-xs sm:gap-3 sm:px-3.5 sm:py-2.5"
-                  >
-                    <span className="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-                      День {entry.day}
-                    </span>
-                    <span
-                      className={
-                        entry.type === 'danger'
-                          ? 'text-rose-300'
-                          : entry.type === 'warning'
-                          ? 'text-amber-300'
-                          : entry.type === 'profit'
-                          ? 'text-emerald-300'
-                          : 'text-slate-200'
-                      }
-                    >
-                      {entry.text}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+        {activeTab === 'business' && (
+          <BusinessHubView
+            state={state}
+            onBuyPerk={(perkId) => applyResult(buyPerk(state, perkId))}
+          />
         )}
       </main>
 
@@ -377,6 +355,7 @@ export function App() {
       {lockpickTarget && (
         <LockpickModal
           listing={lockpickTarget}
+          hasProCracker={hasProCracker}
           onCancel={() => setLockpickTarget(null)}
           onComplete={(success) => {
             const target = lockpickTarget;
@@ -426,6 +405,19 @@ export function App() {
           }}
           playerMoney={state.money}
           onClose={() => setSellChatTarget(null)}
+        />
+      )}
+
+      {showOriginModal && (
+        <OriginSelectModal
+          onClose={() => setShowOriginModal(false)}
+          onSelect={(originId) => {
+            const fresh = createInitialState(originId);
+            setState(fresh);
+            setShowOriginModal(false);
+            setActiveTab('olx');
+            setToast({ text: fresh.historyLog[0].text, type: 'info' });
+          }}
         />
       )}
     </div>

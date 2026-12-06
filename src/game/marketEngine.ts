@@ -1,31 +1,73 @@
-import { CAR_COLORS } from './catalog';
+import {
+  ACHIEVEMENT_DEFINITIONS,
+  CAR_COLORS,
+  CAREER_ORIGINS,
+  PERK_DEFINITIONS,
+} from './catalog';
 import {
   calculateMarketValue,
+  generateContract,
   generateOffersForListing,
   generateOlxListings,
   generateShadowListings,
   generateUid,
+  rollMarketEvent,
   roundPrice,
 } from './carGenerator';
+import { getHeistPlan } from './heistEngine';
 import type {
   ActionResult,
   BuyerOffer,
   BuyTactic,
   CarColor,
+  CareerOrigin,
+  CareerOriginId,
   CarInstance,
+  Contract,
   GameLogEntry,
   MarketListing,
   NegotiationResponse,
+  PerkId,
   PlayerState,
   SellTactic,
 } from './types';
 
-export const STORAGE_KEY = 'gta_olx_save_v2';
+export const STORAGE_KEY = 'gta_olx_save_v3';
 export const INSPECT_COST = 150;
 export const WASH_COST = 120;
 export const ROLLBACK_COST = 250;
 export const TOP_LISTING_COST = 300;
 export const REPAINT_COST = 400;
+
+export function getOriginConfig(originId: CareerOriginId): CareerOrigin {
+  return CAREER_ORIGINS.find((o) => o.id === originId) ?? CAREER_ORIGINS[0];
+}
+
+export function getStoDiscount(state: PlayerState): number {
+  const originBonus = getOriginConfig(state.origin).stoDiscountBonus;
+  const perkBonus = state.perks.includes('sto_discount') ? 0.25 : 0;
+  const eventBonus = state.activeEvent?.stoDiscount ?? 0;
+  return Math.min(0.65, originBonus + perkBonus + eventBonus);
+}
+
+export function getHeatMultiplier(state: PlayerState): number {
+  const originMult = getOriginConfig(state.origin).heatMultiplier;
+  const perkMult = state.perks.includes('police_insider') ? 0.7 : 1.0;
+  const eventMult = state.activeEvent?.heatMultiplier ?? 1.0;
+  return originMult * perkMult * eventMult;
+}
+
+export function getEffectiveInspectCost(state: PlayerState): number {
+  return state.perks.includes('free_vin') ? 0 : INSPECT_COST;
+}
+
+export function getEffectiveWashCost(state: PlayerState): number {
+  return roundPrice(WASH_COST * (1 - getStoDiscount(state)));
+}
+
+export function getEffectiveRepaintCost(state: PlayerState): number {
+  return roundPrice(REPAINT_COST * (1 - getStoDiscount(state)));
+}
 
 export function getGarageUpgradeCost(currentCapacity: number): number | null {
   if (currentCapacity === 2) return 4500;
@@ -34,17 +76,17 @@ export function getGarageUpgradeCost(currentCapacity: number): number | null {
   return null;
 }
 
-export function getRepairCost(car: CarInstance): number {
+export function getRepairCost(car: CarInstance, discount = 0): number {
   if (car.condition >= 100) return 0;
   const fairBase = calculateMarketValue({ ...car, condition: 100, vinClean: true });
   const missingRatio = (100 - car.condition) / 100;
-  return Math.max(150, roundPrice(fairBase * missingRatio * 0.28));
+  return Math.max(120, roundPrice(fairBase * missingRatio * 0.28 * (1 - discount)));
 }
 
-export function getTuningCost(car: CarInstance): number {
+export function getTuningCost(car: CarInstance, discount = 0): number {
   if (car.tuningLevel >= 3) return 0;
   const fairBase = calculateMarketValue({ ...car, tuningLevel: 0, vinClean: true });
-  return Math.max(350, roundPrice(fairBase * (0.08 + car.tuningLevel * 0.04)));
+  return Math.max(300, roundPrice(fairBase * (0.08 + car.tuningLevel * 0.04) * (1 - discount)));
 }
 
 export function getForgeVinCost(car: CarInstance): number {
@@ -52,8 +94,9 @@ export function getForgeVinCost(car: CarInstance): number {
   return Math.max(400, roundPrice(fairBase * 0.16));
 }
 
-export function getBribeCost(heat: number): number {
-  return Math.max(400, roundPrice(heat * 35));
+export function getBribeCost(heat: number, hasInsider = false): number {
+  const base = Math.max(400, roundPrice(heat * 35));
+  return hasInsider ? roundPrice(base * 0.7) : base;
 }
 
 export function getPoliceStars(heat: number): number {
@@ -63,6 +106,11 @@ export function getPoliceStars(heat: number): number {
   if (heat < 60) return 3;
   if (heat < 80) return 4;
   return 5;
+}
+
+export function getNetWorth(state: PlayerState): number {
+  const garageVal = state.garage.reduce((sum, car) => sum + calculateMarketValue(car), 0);
+  return state.money + garageVal;
 }
 
 function appendLog(
@@ -77,42 +125,111 @@ function appendLog(
     type,
     text,
   };
-  return [entry, ...logs].slice(0, 60);
+  return [entry, ...logs].slice(0, 80);
 }
 
-export function createInitialState(): PlayerState {
-  const day = 1;
-  const reputation = 3.5;
+function evaluateAchievements(
+  state: PlayerState,
+  extra?: { stolenSecurityLevel?: number }
+): { state: PlayerState; unlockedTitles: string[] } {
+  const unlocked = new Set(state.achievements);
+  let money = state.money;
+  let logs = state.historyLog;
+  const newlyUnlocked: string[] = [];
+
+  const check = (id: string, condition: boolean) => {
+    if (unlocked.has(id) || !condition) return;
+    const def = ACHIEVEMENT_DEFINITIONS.find((a) => a.id === id);
+    if (!def) return;
+    unlocked.add(id);
+    money += def.rewardMoney;
+    newlyUnlocked.push(`${def.title} (+$${def.rewardMoney.toLocaleString()})`);
+    logs = appendLog(
+      logs,
+      state.day,
+      'profit',
+      `Досягнення «${def.title}» відкрито! Премія +$${def.rewardMoney.toLocaleString()}.`
+    );
+  };
+
+  check('first_flip', state.stats.carsSold >= 1);
+  check('five_sales', state.stats.carsSold >= 5);
+  check('shadow_fox', state.stats.heistsWon >= 3);
+  check('vip_heist', (extra?.stolenSecurityLevel ?? 0) >= 4);
+  check('luxury_dealer', state.stats.luxurySold >= 1);
+  check('supercar_king', state.stats.supercarsSold >= 1);
+  check('contract_pro', state.stats.contractsCompleted >= 3);
+  check('hundred_k', money >= 100000);
+
+  if (newlyUnlocked.length === 0) return { state, unlockedTitles: [] };
   return {
-    money: 6500,
+    unlockedTitles: newlyUnlocked,
+    state: {
+      ...state,
+      money,
+      achievements: Array.from(unlocked),
+      historyLog: logs,
+    },
+  };
+}
+
+export function createInitialState(originId: CareerOriginId = 'honest'): PlayerState {
+  const day = 1;
+  const origin = getOriginConfig(originId);
+  const activeEvent = rollMarketEvent(day);
+  const contracts: Contract[] = [
+    generateContract(day, origin.startReputation),
+    generateContract(day, origin.startReputation),
+    generateContract(day, origin.startReputation),
+  ];
+
+  return {
+    money: origin.startMoney,
     day,
-    reputation,
+    reputation: origin.startReputation,
     policeHeat: 0,
-    garageCapacity: 2,
+    garageCapacity: origin.startGarageCapacity,
+    origin: origin.id,
+    activeEvent,
+    contracts,
+    perks: [...origin.startPerks],
+    achievements: [],
     garage: [],
     playerListings: [],
-    olxListings: generateOlxListings(day, reputation, 12),
-    shadowListings: generateShadowListings(day, 6),
+    olxListings: generateOlxListings(day, origin.startReputation, 12),
+    shadowListings: generateShadowListings(day, 6, activeEvent.shadowDiscount ?? 0),
     stats: {
       carsSold: 0,
       totalProfit: 0,
       stolenSold: 0,
       raidsSurvived: 0,
+      contractsCompleted: 0,
+      heistsWon: 0,
+      heistsFailed: 0,
+      luxurySold: 0,
+      supercarsSold: 0,
+      bestDealProfit: 0,
     },
     historyLog: [
       {
         id: generateUid('log'),
         day: 1,
         type: 'info',
-        text: 'Ласкаво просимо в «АвтоПерекуп: Тіньовий OLX»! У вас $6,500 та гараж на 2 авто.',
+        text: `Старт карʼєри «${origin.title}»! Баланс $${origin.startMoney.toLocaleString()}, гараж на ${origin.startGarageCapacity} авто.`,
       },
     ],
   };
 }
 
 export function inspectOlxListing(state: PlayerState, listingId: string): ActionResult {
-  if (state.money < INSPECT_COST) {
-    return { state, ok: false, message: `Недостатньо коштів для огляду ($${INSPECT_COST}).`, eventType: 'warning' };
+  const cost = getEffectiveInspectCost(state);
+  if (state.money < cost) {
+    return {
+      state,
+      ok: false,
+      message: `Недостатньо коштів для огляду ($${cost}).`,
+      eventType: 'warning',
+    };
   }
 
   const listing = state.olxListings.find((l) => l.id === listingId);
@@ -144,7 +261,7 @@ export function inspectOlxListing(state: PlayerState, listingId: string): Action
     eventType: car.isStolen ? 'danger' : alerts.length > 0 ? 'warning' : 'info',
     state: {
       ...state,
-      money: state.money - INSPECT_COST,
+      money: state.money - cost,
       olxListings: updatedListings,
       historyLog: appendLog(state.historyLog, state.day, car.isStolen ? 'warning' : 'info', summary),
     },
@@ -350,10 +467,13 @@ export function acquireShadowCar(
     return { state, ok: false, message: 'Тіньова наводка вже неактуальна.', eventType: 'warning' };
   }
 
+  const plan = getHeistPlan(listing.car, state.perks.includes('pro_cracker'));
+  const heatMult = getHeatMultiplier(state);
+
   if (!success) {
-    const heatGain = 15;
+    const heatGain = Math.max(5, Math.round(plan.heatOnFail * heatMult));
     const nextHeat = Math.min(100, state.policeHeat + heatGain);
-    const msg = `Сигналізація спрацювала! Довелось тікати без ${listing.car.brand} ${listing.car.name} (+${heatGain} розшуку).`;
+    const msg = `Захист (${plan.label}) спрацював! Довелось тікати без ${listing.car.brand} ${listing.car.name} (+${heatGain}% розшуку).`;
     return {
       ok: false,
       message: msg,
@@ -362,6 +482,10 @@ export function acquireShadowCar(
         ...state,
         policeHeat: nextHeat,
         shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+        stats: {
+          ...state.stats,
+          heistsFailed: state.stats.heistsFailed + 1,
+        },
         historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
       },
     };
@@ -385,27 +509,40 @@ export function acquireShadowCar(
     };
   }
 
-  const heatGain = 10;
+  const heatGain = Math.max(4, Math.round(plan.heatOnSuccess * heatMult));
   const nextHeat = Math.min(100, state.policeHeat + heatGain);
   const stolenCar: CarInstance = {
     ...listing.car,
     purchasePrice: listing.askingPrice,
     daysHeld: 0,
   };
-  const msg = `Успішний перегін! ${stolenCar.brand} ${stolenCar.name} вже у вашому гаражі (+${heatGain} розшуку). Не забудьте про VIN!`;
+  const msg = `Успішний перегін (Рівень захисту ${plan.securityLevel}/4)! ${stolenCar.brand} ${stolenCar.name} вже у гаражі (+${heatGain}% розшуку). Перебийте VIN!`;
+
+  const nextStateBase: PlayerState = {
+    ...state,
+    money: state.money - listing.askingPrice,
+    policeHeat: nextHeat,
+    garage: [...state.garage, stolenCar],
+    shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+    stats: {
+      ...state.stats,
+      heistsWon: state.stats.heistsWon + 1,
+    },
+    historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
+  };
+
+  const achResult = evaluateAchievements(nextStateBase, {
+    stolenSecurityLevel: plan.securityLevel,
+  });
 
   return {
     ok: true,
-    message: msg,
+    message:
+      achResult.unlockedTitles.length > 0
+        ? `${msg} Відкрито: ${achResult.unlockedTitles.join(', ')}`
+        : msg,
     eventType: 'warning',
-    state: {
-      ...state,
-      money: state.money - listing.askingPrice,
-      policeHeat: nextHeat,
-      garage: [...state.garage, stolenCar],
-      shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
-      historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
-    },
+    state: achResult.state,
   };
 }
 
@@ -421,18 +558,20 @@ export function washCar(state: PlayerState, carId: string): ActionResult {
   const car = state.garage.find((c) => c.id === carId);
   if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
   if (car.cleanliness >= 100) return { state, ok: false, message: 'Авто вже блищить!' };
-  if (state.money < WASH_COST) {
-    return { state, ok: false, message: `Потрібно $${WASH_COST} для мийки та полірування.`, eventType: 'warning' };
+
+  const cost = getEffectiveWashCost(state);
+  if (state.money < cost) {
+    return { state, ok: false, message: `Потрібно $${cost} для мийки та полірування.`, eventType: 'warning' };
   }
 
-  const msg = `Мийка та хімчистка ${car.brand} ${car.name} завершена (-$${WASH_COST}).`;
+  const msg = `Мийка та хімчистка ${car.brand} ${car.name} завершена (-$${cost}).`;
   return {
     ok: true,
     message: msg,
     eventType: 'info',
     state: {
       ...state,
-      money: state.money - WASH_COST,
+      money: state.money - cost,
       garage: updateGarageCar(state, carId, (c) => ({ ...c, cleanliness: 100 })),
       historyLog: appendLog(state.historyLog, state.day, 'info', msg),
     },
@@ -444,7 +583,7 @@ export function repairCar(state: PlayerState, carId: string): ActionResult {
   if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
   if (car.condition >= 100) return { state, ok: false, message: 'Двигун і кузов вже в ідеалі!' };
 
-  const cost = getRepairCost(car);
+  const cost = getRepairCost(car, getStoDiscount(state));
   if (state.money < cost) {
     return { state, ok: false, message: `На ремонт потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
   }
@@ -468,7 +607,7 @@ export function tuneCar(state: PlayerState, carId: string): ActionResult {
   if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
   if (car.tuningLevel >= 3) return { state, ok: false, message: 'Досягнуто максимального рівня тюнінгу!' };
 
-  const cost = getTuningCost(car);
+  const cost = getTuningCost(car, getStoDiscount(state));
   if (state.money < cost) {
     return { state, ok: false, message: `На тюнінг потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
   }
@@ -491,8 +630,10 @@ export function tuneCar(state: PlayerState, carId: string): ActionResult {
 export function repaintCar(state: PlayerState, carId: string, color?: CarColor): ActionResult {
   const car = state.garage.find((c) => c.id === carId);
   if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
-  if (state.money < REPAINT_COST) {
-    return { state, ok: false, message: `Перефарбування коштує $${REPAINT_COST}.`, eventType: 'warning' };
+
+  const cost = getEffectiveRepaintCost(state);
+  if (state.money < cost) {
+    return { state, ok: false, message: `Перефарбування коштує $${cost}.`, eventType: 'warning' };
   }
 
   const alternatives = CAR_COLORS.filter((c) => c.hex !== car.colorHex);
@@ -500,14 +641,14 @@ export function repaintCar(state: PlayerState, carId: string, color?: CarColor):
   const heatReduction = car.isStolen && !car.vinClean ? 5 : 2;
   const nextHeat = Math.max(0, state.policeHeat - heatReduction);
 
-  const msg = `${car.brand} ${car.name} перефарбовано у «${nextColor.name}» (-$${REPAINT_COST}, -${heatReduction} розшуку).`;
+  const msg = `${car.brand} ${car.name} перефарбовано у «${nextColor.name}» (-$${cost}, -${heatReduction}% розшуку).`;
   return {
     ok: true,
     message: msg,
     eventType: 'info',
     state: {
       ...state,
-      money: state.money - REPAINT_COST,
+      money: state.money - cost,
       policeHeat: nextHeat,
       garage: updateGarageCar(state, carId, (c) => ({
         ...c,
@@ -561,8 +702,9 @@ export function forgeVin(state: PlayerState, carId: string): ActionResult {
     return { state, ok: false, message: `Перебивка VIN коштує $${cost.toLocaleString()}.`, eventType: 'warning' };
   }
 
-  const nextHeat = Math.min(100, state.policeHeat + 8);
-  const msg = `VIN та номери ${car.brand} ${car.name} перебито за $${cost.toLocaleString()}! Тепер по базах авто чисте (+8 розшуку за контакти).`;
+  const heatAdd = Math.max(3, Math.round(8 * getHeatMultiplier(state)));
+  const nextHeat = Math.min(100, state.policeHeat + heatAdd);
+  const msg = `VIN та номери ${car.brand} ${car.name} перебито за $${cost.toLocaleString()}! Тепер по базах авто чисте (+${heatAdd}% розшуку).`;
 
   return {
     ok: true,
@@ -575,7 +717,7 @@ export function forgeVin(state: PlayerState, carId: string): ActionResult {
       garage: updateGarageCar(state, carId, (c) => ({
         ...c,
         vinClean: true,
-        plate: `LS ${Math.floor(1000 + Math.random() * 8999)} OK`,
+        plate: `KA ${Math.floor(1000 + Math.random() * 8999)} OK`,
       })),
       historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
     },
@@ -606,6 +748,37 @@ export function upgradeGarage(state: PlayerState): ActionResult {
   };
 }
 
+export function buyPerk(state: PlayerState, perkId: PerkId): ActionResult {
+  if (state.perks.includes(perkId)) {
+    return { state, ok: false, message: 'Це покращення вже придбане.' };
+  }
+  const perk = PERK_DEFINITIONS.find((p) => p.id === perkId);
+  if (!perk) {
+    return { state, ok: false, message: 'Покращення не знайдено.' };
+  }
+  if (state.money < perk.cost) {
+    return {
+      state,
+      ok: false,
+      message: `Для купівлі «${perk.title}» потрібно $${perk.cost.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+
+  const msg = `Придбано покращення: «${perk.title}» (-$${perk.cost.toLocaleString()})!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - perk.cost,
+      perks: [...state.perks, perkId],
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
 export function listCarOnOlx(
   state: PlayerState,
   carId: string,
@@ -631,7 +804,11 @@ export function listCarOnOlx(
     daysListed: 0,
     offers: [] as BuyerOffer[],
   };
-  const immediateOffers = generateOffersForListing(car, newListing, state.reputation);
+  const immediateOffers = generateOffersForListing(car, newListing, state.reputation, {
+    activeEvent: state.activeEvent,
+    hasVipShowroom: state.perks.includes('vip_showroom'),
+    originSellBonus: getOriginConfig(state.origin).sellPriceBonus,
+  });
   newListing.offers = immediateOffers;
 
   const msg = `Виставлено ${car.brand} ${car.name} на OLX за $${cleanAsking.toLocaleString()}${isTop ? ' (ТОП)' : ''}.`;
@@ -673,7 +850,7 @@ export function evaluateSellNegotiation(
 
   const fairValue = calculateMarketValue({ ...car, vinClean: true });
   const ceilingMultiplier =
-    offer.buyerType === 'collector' ? 1.15 : offer.buyerType === 'normal' ? 1.03 : 0.90;
+    offer.buyerType === 'collector' ? 1.16 : offer.buyerType === 'normal' ? 1.04 : 0.90;
   const maxBuyerPrice = roundPrice(Math.min(askingPrice * 1.05, fairValue * ceilingMultiplier));
 
   if (tactic === 'firm') {
@@ -797,6 +974,24 @@ export function evaluateSellNegotiation(
   };
 }
 
+function doesContractMatchSale(contract: Contract, car: CarInstance, profit: number): boolean {
+  if (contract.completed) return false;
+  switch (contract.type) {
+    case 'sell_any':
+      return car.condition >= (contract.minCondition ?? 0);
+    case 'sell_class':
+      return car.carClass === contract.targetClass;
+    case 'sell_tuned':
+      return car.tuningLevel >= (contract.minTuning ?? 1);
+    case 'sell_clean_stolen':
+      return car.isStolen && car.vinClean;
+    case 'profit_deal':
+      return profit >= (contract.minProfit ?? 1000);
+    default:
+      return false;
+  }
+}
+
 export function completeSale(
   state: PlayerState,
   carId: string,
@@ -811,7 +1006,6 @@ export function completeSale(
     return { state, ok: false, message: 'Угода більше недійсна.', eventType: 'warning' };
   }
 
-  // Undercover cop sting on uncleaned stolen car!
   if (offer.buyerType === 'undercover' && car.isStolen && !car.vinClean) {
     const fine = Math.min(state.money, Math.max(800, roundPrice(finalPrice * 0.25)));
     const nextHeat = Math.min(100, state.policeHeat + 25);
@@ -834,45 +1028,91 @@ export function completeSale(
     };
   }
 
-  // Successful sale
   const profit = finalPrice - car.purchasePrice;
   let repDelta = profit > 0 ? 0.12 : 0.04;
   let extraWarning = '';
 
-  // Check if buyer catches rolled-back mileage later
   if (car.mileageRolledBack && Math.random() < 0.45) {
     repDelta = -0.35;
     extraWarning = ' Але покупець виявив скручений пробіг і залишив гнівний відгук (-0.35★)!';
   }
 
-  // Selling uncleaned stolen car to a regular buyer still raises heat
-  const heatDelta = car.isStolen && !car.vinClean ? 12 : 0;
+  const heatDelta =
+    car.isStolen && !car.vinClean ? Math.round(12 * getHeatMultiplier(state)) : 0;
   const nextHeat = Math.min(100, state.policeHeat + heatDelta);
-  const nextRep = Math.max(1.0, Math.min(5.0, Number((state.reputation + repDelta).toFixed(2))));
+
+  // Evaluate contracts progress
+  let contractBonusMoney = 0;
+  let contractBonusRep = 0;
+  let completedContractsNow = 0;
+  let logs = state.historyLog;
+
+  const updatedContracts = state.contracts.map((contract) => {
+    if (!doesContractMatchSale(contract, car, profit)) return contract;
+    const nextProg = contract.progress + 1;
+    if (nextProg >= contract.targetCount) {
+      contractBonusMoney += contract.rewardMoney;
+      contractBonusRep += contract.rewardRep;
+      completedContractsNow += 1;
+      logs = appendLog(
+        logs,
+        state.day,
+        'profit',
+        `Контракт «${contract.title}» виконано! Премія +$${contract.rewardMoney.toLocaleString()}.`
+      );
+      // Replace completed contract with a fresh one immediately
+      return generateContract(state.day, state.reputation);
+    }
+    return { ...contract, progress: nextProg };
+  });
+
+  const nextRep = Math.max(
+    1.0,
+    Math.min(5.0, Number((state.reputation + repDelta + contractBonusRep).toFixed(2)))
+  );
+
+  const contractNote =
+    completedContractsNow > 0
+      ? ` + Контракт (+$${contractBonusMoney.toLocaleString()})!`
+      : '';
 
   const msg = `Продано ${car.brand} ${car.name} за $${finalPrice.toLocaleString()} (профіт ${
     profit >= 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`
-  }).${extraWarning}`;
+  }).${extraWarning}${contractNote}`;
+
+  logs = appendLog(logs, state.day, extraWarning ? 'warning' : 'profit', msg);
+
+  const nextStateBase: PlayerState = {
+    ...state,
+    money: state.money + finalPrice + contractBonusMoney,
+    reputation: nextRep,
+    policeHeat: nextHeat,
+    contracts: updatedContracts,
+    garage: state.garage.filter((c) => c.id !== carId),
+    playerListings: state.playerListings.filter((l) => l.carId !== carId),
+    stats: {
+      ...state.stats,
+      carsSold: state.stats.carsSold + 1,
+      totalProfit: state.stats.totalProfit + profit + contractBonusMoney,
+      stolenSold: state.stats.stolenSold + (car.isStolen ? 1 : 0),
+      contractsCompleted: state.stats.contractsCompleted + completedContractsNow,
+      luxurySold: state.stats.luxurySold + (car.carClass === 'luxury' ? 1 : 0),
+      supercarsSold: state.stats.supercarsSold + (car.carClass === 'supercar' ? 1 : 0),
+      bestDealProfit: Math.max(state.stats.bestDealProfit, profit),
+    },
+    historyLog: logs,
+  };
+
+  const achResult = evaluateAchievements(nextStateBase);
 
   return {
     ok: true,
-    message: msg,
+    message:
+      achResult.unlockedTitles.length > 0
+        ? `${msg} Досягнення: ${achResult.unlockedTitles.join(', ')}`
+        : msg,
     eventType: extraWarning ? 'warning' : 'profit',
-    state: {
-      ...state,
-      money: state.money + finalPrice,
-      reputation: nextRep,
-      policeHeat: nextHeat,
-      garage: state.garage.filter((c) => c.id !== carId),
-      playerListings: state.playerListings.filter((l) => l.carId !== carId),
-      stats: {
-        ...state.stats,
-        carsSold: state.stats.carsSold + 1,
-        totalProfit: state.stats.totalProfit + profit,
-        stolenSold: state.stats.stolenSold + (car.isStolen ? 1 : 0),
-      },
-      historyLog: appendLog(state.historyLog, state.day, extraWarning ? 'warning' : 'profit', msg),
-    },
+    state: achResult.state,
   };
 }
 
@@ -880,9 +1120,7 @@ export function rejectBuyerOffer(state: PlayerState, carId: string, offerId: str
   return {
     ...state,
     playerListings: state.playerListings.map((l) =>
-      l.carId === carId
-        ? { ...l, offers: l.offers.filter((o) => o.id !== offerId) }
-        : l
+      l.carId === carId ? { ...l, offers: l.offers.filter((o) => o.id !== offerId) } : l
     ),
   };
 }
@@ -891,9 +1129,14 @@ export function bribePolice(state: PlayerState): ActionResult {
   if (state.policeHeat <= 0) {
     return { state, ok: false, message: 'Поліція вами зараз не цікавиться.' };
   }
-  const cost = getBribeCost(state.policeHeat);
+  const cost = getBribeCost(state.policeHeat, state.perks.includes('police_insider'));
   if (state.money < cost) {
-    return { state, ok: false, message: `Для вирішення питання з копами потрібно $${cost.toLocaleString()}.`, eventType: 'warning' };
+    return {
+      state,
+      ok: false,
+      message: `Для вирішення питання з копами потрібно $${cost.toLocaleString()}.`,
+      eventType: 'warning',
+    };
   }
 
   const nextHeat = Math.max(0, state.policeHeat - 38);
@@ -919,17 +1162,17 @@ export function advanceDay(state: PlayerState): ActionResult {
   let playerListings = [...state.playerListings];
   let raidsSurvived = state.stats.raidsSurvived;
 
-  // Heat changes: uncleaned stolen cars increase heat, clean garage cools down heat naturally
   const hotCars = garage.filter((c) => c.isStolen && !c.vinClean);
   let nextHeat =
     hotCars.length > 0
       ? Math.min(100, state.policeHeat + hotCars.length * 6)
       : Math.max(0, state.policeHeat - 8);
 
-  let dayAlert = `Настав День ${nextDay}. Стрічку OLX та тіньовий чат оновлено.`;
-  let eventType: ActionResult['eventType'] = 'info';
+  const nextEvent = rollMarketEvent(nextDay);
+  let dayAlert = `День ${nextDay} • Подія: ${nextEvent.title}.`;
+  let eventType: ActionResult['eventType'] =
+    nextEvent.kind === 'danger' ? 'warning' : nextEvent.kind === 'positive' ? 'profit' : 'info';
 
-  // Police Raid check when heat >= 60
   if (nextHeat >= 60 && Math.random() < (nextHeat - 40) / 100) {
     if (hotCars.length > 0) {
       const target = hotCars[0];
@@ -954,11 +1197,17 @@ export function advanceDay(state: PlayerState): ActionResult {
     logs = appendLog(logs, nextDay, 'info', dayAlert);
   }
 
-  // Generate fresh offers on active player listings
+  const originSellBonus = getOriginConfig(state.origin).sellPriceBonus;
+  const hasVipShowroom = state.perks.includes('vip_showroom');
+
   playerListings = playerListings.map((listing) => {
     const car = garage.find((c) => c.id === listing.carId);
     if (!car) return listing;
-    const newOffers = generateOffersForListing(car, listing, state.reputation);
+    const newOffers = generateOffersForListing(car, listing, state.reputation, {
+      activeEvent: nextEvent,
+      hasVipShowroom,
+      originSellBonus,
+    });
     const activeOld = listing.offers.filter((o) => !o.resolved).slice(0, 1);
     return {
       ...listing,
@@ -968,7 +1217,7 @@ export function advanceDay(state: PlayerState): ActionResult {
   });
 
   const olxListings = generateOlxListings(nextDay, state.reputation, 12);
-  const shadowListings = generateShadowListings(nextDay, 6);
+  const shadowListings = generateShadowListings(nextDay, 6, nextEvent.shadowDiscount ?? 0);
 
   return {
     ok: true,
@@ -979,6 +1228,7 @@ export function advanceDay(state: PlayerState): ActionResult {
       day: nextDay,
       money,
       policeHeat: nextHeat,
+      activeEvent: nextEvent,
       garage,
       playerListings,
       olxListings,

@@ -1,6 +1,7 @@
 import React from 'react';
-import { KeyRound, ShieldAlert, Skull } from 'lucide-react';
+import { KeyRound, Lock, ShieldAlert, Skull } from 'lucide-react';
 import { calculateMarketValue } from '../game/carGenerator';
+import { getHeistPlan, HEIST_STAGE_LABELS } from '../game/heistEngine';
 import type { MarketListing } from '../game/types';
 import { CarVisual } from './CarVisual';
 
@@ -8,6 +9,7 @@ interface ShadowMarketProps {
   listings: MarketListing[];
   playerMoney: number;
   garageFull: boolean;
+  hasProCracker: boolean;
   onStartSteal: (listing: MarketListing) => void;
 }
 
@@ -15,6 +17,7 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
   listings,
   playerMoney,
   garageFull,
+  hasProCracker,
   onStartSteal,
 }) => {
   return (
@@ -27,17 +30,17 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
           </div>
           <div>
             <h2 className="text-base font-extrabold text-white">
-              Тіньовий Чат • «Гарячі» наводки Лос-Сантоса
+              Тіньовий Чат • «Гарячі» наводки
             </h2>
             <p className="text-xs text-slate-300">
-              Уявні крадені тачки за 20–35% від ціни. Перед продажем на OLX обовʼязково перебийте VIN
-              у гаражі, інакше на зустріч може прийти коп під прикриттям!
+              Чим дорожча тачка — тим складніший захист (до 4 етапів: смарт-ключ, сигналізація,
+              GPS-глушник та замок). Після перегону обовʼязково перебийте VIN!
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-950/40 px-3 py-2 text-xs font-semibold text-amber-200">
           <ShieldAlert className="h-4 w-4 text-amber-400" />
-          +10% розшуку за успішний перегін
+          {hasProCracker ? 'Програматор PRO активний' : 'Рівні захисту 1/4 – 4/4'}
         </div>
       </div>
 
@@ -46,7 +49,17 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
         {listings.map((listing) => {
           const { car } = listing;
           const potentialValue = calculateMarketValue({ ...car, vinClean: true });
+          const plan = getHeistPlan(car, hasProCracker);
           const canAfford = playerMoney >= listing.askingPrice;
+
+          const securityBadgeColor =
+            plan.securityLevel === 4
+              ? 'border-rose-500/50 bg-rose-950/70 text-rose-200'
+              : plan.securityLevel === 3
+              ? 'border-amber-500/50 bg-amber-950/70 text-amber-200'
+              : plan.securityLevel === 2
+              ? 'border-sky-500/40 bg-sky-950/60 text-sky-200'
+              : 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200';
 
           return (
             <div
@@ -62,21 +75,39 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
 
                 <div className="mt-3 flex items-start justify-between gap-2">
                   <div>
-                    <span className="inline-block rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-300">
-                      УГОН / НАВОДКА
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-bold uppercase ${securityBadgeColor}`}
+                      >
+                        <Lock className="h-3 w-3" />
+                        Захист {plan.securityLevel}/4
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-400">{plan.label}</span>
+                    </div>
                     <h3 className="mt-1 font-bold text-white">
                       {car.brand} {car.name} ({car.year})
                     </h3>
                     <p className="text-xs font-medium text-amber-300">{listing.title}</p>
                   </div>
 
-                  <div className="text-right">
+                  <div className="shrink-0 text-right">
                     <span className="block text-[10px] uppercase text-slate-400">Ціна наводки</span>
                     <span className="font-mono text-lg font-extrabold text-rose-400">
                       ${listing.askingPrice.toLocaleString()}
                     </span>
                   </div>
+                </div>
+
+                {/* Security Stages Tags */}
+                <div className="mt-2.5 flex flex-wrap gap-1">
+                  {plan.stages.map((st, idx) => (
+                    <span
+                      key={st}
+                      className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] font-semibold text-slate-300"
+                    >
+                      {idx + 1}. {HEIST_STAGE_LABELS[st]}
+                    </span>
+                  ))}
                 </div>
 
                 <p className="mt-2 text-xs text-slate-400">{listing.description}</p>
@@ -117,7 +148,7 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
                       ? 'Гараж переповнений'
                       : !canAfford
                       ? `Потрібно $${listing.askingPrice.toLocaleString()}`
-                      : `Взяти в роботу ($${listing.askingPrice.toLocaleString()})`}
+                      : `Почати злом (${plan.stages.length} ет.) • $${listing.askingPrice.toLocaleString()}`}
                   </button>
                 )}
               </div>

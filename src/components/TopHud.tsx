@@ -17,7 +17,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   onResetGame,
 }) => {
   const stars = getPoliceStars(state.policeHeat);
-  const bribeCost = getBribeCost(state.policeHeat);
+  const bribeCost = getBribeCost(state.policeHeat, state.perks.includes('police_insider'));
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">

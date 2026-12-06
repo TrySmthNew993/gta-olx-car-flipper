@@ -10,13 +10,13 @@ import {
 } from 'lucide-react';
 import { calculateMarketValue } from '../game/carGenerator';
 import { CAR_CLASS_LABELS } from '../game/catalog';
-import { INSPECT_COST } from '../game/marketEngine';
 import type { CarClass, MarketListing } from '../game/types';
 import { CarVisual } from './CarVisual';
 
 interface OlxMarketplaceProps {
   listings: MarketListing[];
   playerMoney: number;
+  inspectCost: number;
   garageFull: boolean;
   onInspect: (listingId: string) => void;
   onOpenBuyChat: (listing: MarketListing) => void;
@@ -25,6 +25,7 @@ interface OlxMarketplaceProps {
 export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
   listings,
   playerMoney,
+  inspectCost,
   garageFull,
   onInspect,
   onOpenBuyChat,
@@ -209,11 +210,15 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
                   <>
                     <button
                       onClick={() => onInspect(listing.id)}
-                      disabled={car.inspected || playerMoney < INSPECT_COST}
+                      disabled={car.inspected || playerMoney < inspectCost}
                       className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Eye className="h-3.5 w-3.5 text-sky-400" />
-                      {car.inspected ? 'Перевірено' : `Огляд ($${INSPECT_COST})`}
+                      {car.inspected
+                        ? 'Перевірено'
+                        : inspectCost === 0
+                        ? 'Огляд (МВС $0)'
+                        : `Огляд ($${inspectCost})`}
                     </button>
 
                     <button
