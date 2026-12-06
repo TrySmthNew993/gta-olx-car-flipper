@@ -1,10 +1,12 @@
 import {
   ACHIEVEMENT_DEFINITIONS,
   CAR_COLORS,
+  CAR_MODELS,
   CAREER_ORIGINS,
   PERK_DEFINITIONS,
 } from './catalog';
 import {
+  buildCarInstance,
   calculateMarketValue,
   generateContract,
   generateOffersForListing,
@@ -208,6 +210,7 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     garageCapacity: origin.startGarageCapacity,
     origin: origin.id,
     shadowUnlocked: !origin.startsWithShadowLocked,
+    secretModeUnlocked: false,
     activeEvent,
     contracts,
     perks: [...origin.startPerks],
@@ -1399,6 +1402,71 @@ export function advanceDay(state: PlayerState): ActionResult {
         raidsSurvived,
       },
       historyLog: logs,
+    },
+  };
+}
+
+export function unlockSecretMode(state: PlayerState): ActionResult {
+  if (state.secretModeUnlocked) {
+    return { state, ok: true, message: 'Секретний режим уже активовано!', eventType: 'info' };
+  }
+  const msg = 'Секретний тест-режим розблоковано! Доступний вибір балансу та будь-яких авто.';
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      secretModeUnlocked: true,
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function setSecretBalance(state: PlayerState, amount: number): ActionResult {
+  const safeAmount = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : state.money;
+  const msg = `[ТЕСТ] Баланс встановлено на $${safeAmount.toLocaleString()}.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: safeAmount,
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function spawnSecretCar(state: PlayerState, modelId: string): ActionResult {
+  const model = CAR_MODELS.find((m) => m.id === modelId);
+  if (!model) {
+    return { state, ok: false, message: 'Модель авто не знайдено.', eventType: 'warning' };
+  }
+
+  const car = buildCarInstance(model, {
+    isStolen: false,
+    condition: 100,
+    cleanliness: 100,
+    realMileage: 12000,
+    displayedMileage: 12000,
+    mileageRolledBack: false,
+    inspected: true,
+  });
+
+  const nextGarage = [...state.garage, car];
+  const nextCapacity = Math.max(state.garageCapacity, nextGarage.length);
+  const msg = `[ТЕСТ] ${model.brand} ${model.name} додано в гараж!`;
+
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      garage: nextGarage,
+      garageCapacity: nextCapacity,
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
 }

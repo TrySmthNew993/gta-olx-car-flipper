@@ -36,10 +36,13 @@ import {
   repaintCar,
   repairCar,
   rollbackMileage,
+  setSecretBalance,
+  spawnSecretCar,
   startShadowHeist,
   STORAGE_KEY,
   tuneCar,
   unlistCarFromOlx,
+  unlockSecretMode,
   upgradeGarage,
   washCar,
 } from './game/marketEngine';
@@ -69,6 +72,7 @@ function loadSavedState(): PlayerState {
     return {
       ...parsed,
       shadowUnlocked: parsed.shadowUnlocked ?? true,
+      secretModeUnlocked: Boolean(parsed.secretModeUnlocked),
       secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
   } catch {
@@ -315,6 +319,9 @@ export function App() {
             state={state}
             onBuyPerk={(perkId) => applyResult(buyPerk(state, perkId))}
             onBuySecondLife={() => applyResult(buySecondLife(state))}
+            onUnlockSecretMode={() => applyResult(unlockSecretMode(state))}
+            onSetSecretBalance={(amount) => applyResult(setSecretBalance(state, amount))}
+            onSpawnSecretCar={(modelId) => applyResult(spawnSecretCar(state, modelId))}
           />
         )}
       </main>

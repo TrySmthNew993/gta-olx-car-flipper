@@ -80,7 +80,7 @@ function allowedClassesForProgress(day: number, reputation: number): CarClass[] 
   return classes;
 }
 
-function buildCarInstance(
+export function buildCarInstance(
   model: CarModel,
   options: {
     isStolen: boolean;

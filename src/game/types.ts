@@ -241,6 +241,7 @@ export interface PlayerState {
   garageCapacity: number;
   origin: CareerOriginId;
   shadowUnlocked: boolean;
+  secretModeUnlocked: boolean;
   activeEvent: MarketEvent;
   contracts: Contract[];
   perks: PerkId[];

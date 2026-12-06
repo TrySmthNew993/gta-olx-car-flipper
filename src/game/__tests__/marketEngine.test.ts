@@ -28,7 +28,10 @@ import {
   listCarOnOlx,
   repairCar,
   rollbackMileage,
+  setSecretBalance,
+  spawnSecretCar,
   startShadowHeist,
+  unlockSecretMode,
   washCar,
 } from '../marketEngine';
 import type { CarInstance } from '../types';
@@ -381,5 +384,25 @@ describe('marketEngine & replayability', () => {
     const empty = consumeSecondLife(used2.state);
     expect(empty.ok).toBe(false);
     expect(empty.state.secondLifeCharges).toBe(0);
+  });
+
+  it('unlocks secret mode, sets custom balance, and spawns any car into garage', () => {
+    const state = createInitialState('honest');
+    expect(state.secretModeUnlocked).toBe(false);
+
+    const unlocked = unlockSecretMode(state);
+    expect(unlocked.ok).toBe(true);
+    expect(unlocked.state.secretModeUnlocked).toBe(true);
+
+    const rich = setSecretBalance(unlocked.state, 500000);
+    expect(rich.ok).toBe(true);
+    expect(rich.state.money).toBe(500000);
+
+    const firstCarModel = CAR_MODELS[CAR_MODELS.length - 1];
+    const spawned = spawnSecretCar(rich.state, firstCarModel.id);
+    expect(spawned.ok).toBe(true);
+    expect(spawned.state.garage).toHaveLength(1);
+    expect(spawned.state.garage[0].modelId).toBe(firstCarModel.id);
+    expect(spawned.state.garage[0].condition).toBe(100);
   });
 });

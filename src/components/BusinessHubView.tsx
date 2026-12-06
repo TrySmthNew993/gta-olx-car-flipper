@@ -2,13 +2,18 @@ import React, { useState } from 'react';
 import {
   Award,
   Briefcase,
+  Car,
   CheckCircle2,
   Crown,
+  DollarSign,
   Eye,
+  FlaskConical,
   Heart,
   History,
   KeyRound,
   MessageSquare,
+  Plus,
+  Search,
   Shield,
   Sparkles,
   TrendingUp,
@@ -17,26 +22,38 @@ import {
 } from 'lucide-react';
 import {
   ACHIEVEMENT_DEFINITIONS,
+  CAR_CLASS_LABELS,
+  CAR_MODELS,
   getCareerRank,
   PERK_DEFINITIONS,
 } from '../game/catalog';
 import { getNetWorth, getOriginConfig, SECOND_LIFE_COST } from '../game/marketEngine';
-import type { PerkId, PlayerState } from '../game/types';
+import type { CarClass, PerkId, PlayerState } from '../game/types';
 
 interface BusinessHubViewProps {
   state: PlayerState;
   onBuyPerk: (perkId: PerkId) => void;
   onBuySecondLife: () => void;
+  onUnlockSecretMode: () => void;
+  onSetSecretBalance: (amount: number) => void;
+  onSpawnSecretCar: (modelId: string) => void;
 }
 
-type HubSubTab = 'contracts' | 'perks' | 'achievements' | 'log';
+type HubSubTab = 'contracts' | 'perks' | 'achievements' | 'log' | 'secret';
 
 export const BusinessHubView: React.FC<BusinessHubViewProps> = ({
   state,
   onBuyPerk,
   onBuySecondLife,
+  onUnlockSecretMode,
+  onSetSecretBalance,
+  onSpawnSecretCar,
 }) => {
   const [subTab, setSubTab] = useState<HubSubTab>('contracts');
+  const [perksTapCount, setPerksTapCount] = useState(0);
+  const [customBalance, setCustomBalance] = useState(String(state.money));
+  const [carSearch, setCarSearch] = useState('');
+  const [carClassFilter, setCarClassFilter] = useState<CarClass | 'all'>('all');
 
   const netWorth = getNetWorth(state);
   const rank = getCareerRank(netWorth);
@@ -103,21 +120,37 @@ export const BusinessHubView: React.FC<BusinessHubViewProps> = ({
       </div>
 
       {/* Sub-navigation */}
-      <div className="grid grid-cols-4 gap-2">
+      <div className={`grid gap-2 ${state.secretModeUnlocked ? 'grid-cols-5' : 'grid-cols-4'}`}>
         {[
           { key: 'contracts' as HubSubTab, label: 'Контракти', icon: <Briefcase className="h-4 w-4" /> },
           { key: 'perks' as HubSubTab, label: 'Прокачка', icon: <Sparkles className="h-4 w-4" /> },
           { key: 'achievements' as HubSubTab, label: 'Нагороди', icon: <Trophy className="h-4 w-4" /> },
           { key: 'log' as HubSubTab, label: 'Журнал', icon: <History className="h-4 w-4" /> },
+          ...(state.secretModeUnlocked
+            ? [{ key: 'secret' as HubSubTab, label: 'Тест', icon: <FlaskConical className="h-4 w-4" /> }]
+            : []),
         ].map((item) => {
           const active = subTab === item.key;
           return (
             <button
               key={item.key}
-              onClick={() => setSubTab(item.key)}
+              onClick={() => {
+                if (item.key === 'perks' && !state.secretModeUnlocked) {
+                  const next = perksTapCount + 1;
+                  setPerksTapCount(next);
+                  if (next >= 10) {
+                    onUnlockSecretMode();
+                    setSubTab('secret');
+                    return;
+                  }
+                }
+                setSubTab(item.key);
+              }}
               className={`flex min-h-[42px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition sm:flex-row sm:gap-2 sm:text-xs ${
                 active
-                  ? 'border-teal-400 bg-teal-500/20 text-teal-200'
+                  ? item.key === 'secret'
+                    ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
+                    : 'border-teal-400 bg-teal-500/20 text-teal-200'
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
               }`}
             >
@@ -348,6 +381,139 @@ export const BusinessHubView: React.FC<BusinessHubViewProps> = ({
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+      {/* SECRET SANDBOX / TEST MODE */}
+      {subTab === 'secret' && state.secretModeUnlocked && (
+        <div className="space-y-4">
+          {/* Balance Selector */}
+          <div className="rounded-2xl border border-fuchsia-500/40 bg-gradient-to-br from-fuchsia-950/35 via-slate-900 to-slate-900 p-4">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-fuchsia-200">
+              <DollarSign className="h-4 w-4 text-fuchsia-400" />
+              Секретний режим: Вибір балансу
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Поточний баланс:{' '}
+              <span className="font-mono font-bold text-emerald-300">
+                ${state.money.toLocaleString()}
+              </span>
+            </p>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {[0, 10000, 50000, 250000, 1000000].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setCustomBalance(String(preset));
+                    onSetSecretBalance(preset);
+                  }}
+                  className="rounded-xl border border-fuchsia-500/30 bg-slate-950/80 px-3 py-1.5 font-mono text-xs font-bold text-fuchsia-200 transition hover:border-fuchsia-400 hover:bg-fuchsia-500/20"
+                >
+                  ${preset.toLocaleString()}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 flex gap-2">
+              <input
+                type="number"
+                min={0}
+                value={customBalance}
+                onChange={(e) => setCustomBalance(e.target.value)}
+                placeholder="Введіть суму $"
+                className="min-h-[40px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white outline-none focus:border-fuchsia-400"
+              />
+              <button
+                type="button"
+                onClick={() => onSetSecretBalance(Number(customBalance))}
+                className="min-h-[40px] rounded-xl bg-fuchsia-500 px-4 text-xs font-bold text-slate-950 transition hover:bg-fuchsia-400"
+              >
+                Встановити
+              </button>
+            </div>
+          </div>
+
+          {/* Car Spawner */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <Car className="h-4 w-4 text-teal-400" />
+                Вибір любих машин в гараж ({CAR_MODELS.length} моделей)
+              </h3>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={carSearch}
+                  onChange={(e) => setCarSearch(e.target.value)}
+                  placeholder="Пошук марки або моделі..."
+                  className="min-h-[36px] w-full rounded-xl border border-slate-700 bg-slate-950 pr-3 pl-8 text-xs text-white outline-none focus:border-teal-400 sm:w-56"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {(
+                ['all', 'economy', 'sedan', 'suv', 'muscle', 'luxury', 'sports', 'supercar'] as Array<
+                  CarClass | 'all'
+                >
+              ).map((cls) => (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => setCarClassFilter(cls)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    carClassFilter === cls
+                      ? 'border-teal-400 bg-teal-500/20 text-teal-200'
+                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {cls === 'all' ? 'Усі' : CAR_CLASS_LABELS[cls]}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 grid max-h-[420px] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+              {CAR_MODELS.filter((m) => {
+                if (carClassFilter !== 'all' && m.carClass !== carClassFilter) return false;
+                if (!carSearch.trim()) return true;
+                const q = carSearch.toLowerCase();
+                return `${m.brand} ${m.name}`.toLowerCase().includes(q);
+              }).map((model) => (
+                <div
+                  key={model.id}
+                  className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <img
+                      src={model.image}
+                      alt={`${model.brand} ${model.name}`}
+                      className="h-11 w-16 shrink-0 rounded-lg object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-white">
+                        {model.brand} {model.name}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {CAR_CLASS_LABELS[model.carClass]} •{' '}
+                        <span className="font-mono text-emerald-300">
+                          ${model.basePrice.toLocaleString()}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSpawnSecretCar(model.id)}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-teal-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-teal-400"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> В гараж
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
