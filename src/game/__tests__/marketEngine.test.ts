@@ -19,9 +19,9 @@ import {
   completeSale,
   consumeSecondLife,
   createInitialState,
-  DEALERSHIP_DAILY_RENT,
   DEALERSHIP_OPEN_COST,
   DEALERSHIP_REOPEN_FEE,
+  DEALERSHIP_WEEKLY_RENT,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
   forgeVin,
@@ -447,12 +447,12 @@ describe('marketEngine & replayability', () => {
     expect(state.garage[0].condition).toBe(100);
     expect(state.garage[0].vinClean).toBe(true);
 
-    // Daily $25,000 rent: with $0 money it pauses for debt
-    state = { ...state, money: 0 };
+    // Weekly $25,000 rent: with $0 money on day 7 it pauses for debt
+    state = { ...state, money: 0, dealership: { status: 'active', daysUntilRent: 1 } };
     const rentFailDay = advanceDay(state);
     expect(rentFailDay.state.dealership.status).toBe('paused_debt');
 
-    const paidRes = payDealershipDebt({ ...rentFailDay.state, money: DEALERSHIP_DAILY_RENT });
+    const paidRes = payDealershipDebt({ ...rentFailDay.state, money: DEALERSHIP_WEEKLY_RENT });
     expect(paidRes.ok).toBe(true);
     expect(paidRes.state.dealership.status).toBe('active');
     expect(paidRes.state.money).toBe(0);

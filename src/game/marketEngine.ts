@@ -42,7 +42,7 @@ export const TOP_LISTING_COST = 300;
 export const REPAINT_COST = 400;
 export const SECOND_LIFE_COST = 1500;
 export const DEALERSHIP_OPEN_COST = 100000;
-export const DEALERSHIP_DAILY_RENT = 25000;
+export const DEALERSHIP_WEEKLY_RENT = 25000;
 export const DEALERSHIP_REOPEN_FEE = 25000;
 
 export function isDealershipActive(state: PlayerState): boolean {
@@ -235,7 +235,7 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     secretModeUnlocked: false,
     dealership: {
       status: 'locked',
-      daysUntilRent: 1,
+      daysUntilRent: 7,
     },
     activeEvent,
     contracts,
@@ -1404,21 +1404,28 @@ export function advanceDay(state: PlayerState): ActionResult {
       dayAlert = `${dayAlert} ${closeMsg}`;
       eventType = 'danger';
       logs = appendLog(logs, nextDay, 'danger', closeMsg);
-    } else if (money >= DEALERSHIP_DAILY_RENT) {
-      money -= DEALERSHIP_DAILY_RENT;
-      dealership = { ...dealership, daysUntilRent: 1 };
-      logs = appendLog(
-        logs,
-        nextDay,
-        'info',
-        `Щоденна оренда автосалону: -$${DEALERSHIP_DAILY_RENT.toLocaleString()}.`
-      );
     } else {
-      dealership = { ...dealership, status: 'paused_debt', daysUntilRent: 1 };
-      const debtMsg = `Не вистачає $${DEALERSHIP_DAILY_RENT.toLocaleString()} на щоденну оренду — автосалон на паузі!`;
-      dayAlert = `${dayAlert} ${debtMsg}`;
-      eventType = 'warning';
-      logs = appendLog(logs, nextDay, 'warning', debtMsg);
+      const nextDaysUntilRent = dealership.daysUntilRent - 1;
+      if (nextDaysUntilRent <= 0) {
+        if (money >= DEALERSHIP_WEEKLY_RENT) {
+          money -= DEALERSHIP_WEEKLY_RENT;
+          dealership = { ...dealership, daysUntilRent: 7 };
+          logs = appendLog(
+            logs,
+            nextDay,
+            'info',
+            `Щотижнева оренда автосалону: -$${DEALERSHIP_WEEKLY_RENT.toLocaleString()}.`
+          );
+        } else {
+          dealership = { ...dealership, status: 'paused_debt', daysUntilRent: 7 };
+          const debtMsg = `Не вистачає $${DEALERSHIP_WEEKLY_RENT.toLocaleString()} на щотижневу оренду — автосалон на паузі!`;
+          dayAlert = `${dayAlert} ${debtMsg}`;
+          eventType = 'warning';
+          logs = appendLog(logs, nextDay, 'warning', debtMsg);
+        }
+      } else {
+        dealership = { ...dealership, daysUntilRent: nextDaysUntilRent };
+      }
     }
   }
 
@@ -1565,7 +1572,7 @@ export function openDealership(state: PlayerState): ActionResult {
     state: {
       ...state,
       money: state.money - DEALERSHIP_OPEN_COST,
-      dealership: { status: 'active', daysUntilRent: 1 },
+      dealership: { status: 'active', daysUntilRent: 7 },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
@@ -1575,23 +1582,23 @@ export function payDealershipDebt(state: PlayerState): ActionResult {
   if (state.dealership?.status !== 'paused_debt') {
     return { state, ok: false, message: 'Боргу за оренду автосалону немає.', eventType: 'info' };
   }
-  if (state.money < DEALERSHIP_DAILY_RENT) {
+  if (state.money < DEALERSHIP_WEEKLY_RENT) {
     return {
       state,
       ok: false,
-      message: `Потрібно $${DEALERSHIP_DAILY_RENT.toLocaleString()} для оплати оренди.`,
+      message: `Потрібно $${DEALERSHIP_WEEKLY_RENT.toLocaleString()} для оплати оренди.`,
       eventType: 'warning',
     };
   }
-  const msg = `Щоденну оренду автосалону ($${DEALERSHIP_DAILY_RENT.toLocaleString()}) сплачено — салон знову працює!`;
+  const msg = `Щотижневу оренду автосалону ($${DEALERSHIP_WEEKLY_RENT.toLocaleString()}) сплачено — салон знову працює!`;
   return {
     ok: true,
     message: msg,
     eventType: 'profit',
     state: {
       ...state,
-      money: state.money - DEALERSHIP_DAILY_RENT,
-      dealership: { status: 'active', daysUntilRent: 1 },
+      money: state.money - DEALERSHIP_WEEKLY_RENT,
+      dealership: { status: 'active', daysUntilRent: 7 },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
