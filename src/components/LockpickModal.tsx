@@ -1,16 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
+  Flame,
   KeyRound,
   Radio,
   Scissors,
   ShieldAlert,
+  Terminal,
   Timer,
   X,
 } from 'lucide-react';
 import {
   generateAlarmPuzzle,
+  generateEcuPuzzle,
   generateKeySequence,
   getHeistPlan,
   HEIST_STAGE_LABELS,
@@ -45,52 +48,81 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
   const [stageIdx, setStageIdx] = useState(0);
   const [failed, setFailed] = useState(false);
   const [failReason, setFailReason] = useState('');
+  const failedRef = useRef(false);
+  const completedRef = useRef(false);
+
+  // ================= GLOBAL CONTINUOUS TIMER =================
+  const totalMs = plan.totalSeconds * 1000;
+  const [timeLeftMs, setTimeLeftMs] = useState(totalMs);
+  const timeLeftRef = useRef(totalMs);
 
   const currentStage = plan.stages[stageIdx];
   const isFinalStage = stageIdx >= plan.stages.length - 1;
 
-  const triggerFail = (reason: string) => {
-    if (failed) return;
-    setFailed(true);
-    setFailReason(reason);
-    setTimeout(() => {
-      onComplete(false);
-    }, 950);
-  };
+  const triggerFail = useCallback(
+    (reason: string) => {
+      if (failedRef.current || completedRef.current) return;
+      failedRef.current = true;
+      setFailed(true);
+      setFailReason(reason);
+      window.setTimeout(() => {
+        onComplete(false);
+      }, 950);
+    },
+    [onComplete]
+  );
 
-  const advanceStage = () => {
-    if (failed) return;
+  const advanceStage = useCallback(() => {
+    if (failedRef.current || completedRef.current) return;
     if (isFinalStage) {
+      completedRef.current = true;
       onComplete(true);
     } else {
       setStageIdx((prev) => prev + 1);
     }
-  };
+  }, [isFinalStage, onComplete]);
 
-  // ================= STAGE 1: KEY CLONE (RF SEQUENCE) =================
-  const keyLength = plan.securityLevel >= 4 ? 5 : 4;
+  // Global timer ticks continuously across all stages and NEVER resets
+  useEffect(() => {
+    if (failed) return;
+    const id = window.setInterval(() => {
+      if (failedRef.current || completedRef.current) return;
+      const next = Math.max(0, timeLeftRef.current - 100);
+      timeLeftRef.current = next;
+      setTimeLeftMs(next);
+      if (next <= 0) {
+        triggerFail('Час вийшов! Охорона та поліція прибули на місце!');
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [failed, triggerFail]);
+
+  const timePct = Math.max(0, Math.min(100, (timeLeftMs / totalMs) * 100));
+  const secondsDisplay = (timeLeftMs / 1000).toFixed(1);
+
+  // ================= MINI-GAME 1: KEY CLONE (RF SEQUENCE) =================
+  const keyLength = plan.securityLevel >= 4 ? 6 : 5;
   const keySeq = useMemo(() => generateKeySequence(keyLength), [keyLength]);
   const [keyPhase, setKeyPhase] = useState<'showing' | 'input'>('showing');
   const [activePad, setActivePad] = useState<number | null>(null);
   const [keyInputIdx, setKeyInputIdx] = useState(0);
-  const [keyTimeLeft, setKeyTimeLeft] = useState(hasProCracker ? 18 : 13);
 
   useEffect(() => {
     if (currentStage !== 'key_clone' || failed) return;
 
-    const stepMs = Math.max(360, Math.round(580 - plan.difficulty * 55));
+    const stepMs = Math.max(270, Math.round(430 - plan.difficulty * 42));
     const timers: number[] = [];
 
     keySeq.forEach((padId, idx) => {
       timers.push(
         window.setTimeout(() => {
           setActivePad(padId);
-        }, 350 + idx * stepMs)
+        }, 260 + idx * stepMs)
       );
       timers.push(
         window.setTimeout(() => {
           setActivePad(null);
-        }, 350 + idx * stepMs + Math.round(stepMs * 0.65))
+        }, 260 + idx * stepMs + Math.round(stepMs * 0.62))
       );
     });
 
@@ -98,30 +130,16 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
       window.setTimeout(() => {
         setActivePad(null);
         setKeyPhase('input');
-      }, 450 + keySeq.length * stepMs)
+      }, 340 + keySeq.length * stepMs)
     );
 
     return () => timers.forEach((t) => clearTimeout(t));
-  }, [currentStage, failed, keySeq, plan.difficulty, hasProCracker]);
-
-  useEffect(() => {
-    if (currentStage !== 'key_clone' || keyPhase !== 'input' || failed) return;
-    const id = window.setInterval(() => {
-      setKeyTimeLeft((t) => {
-        if (t <= 1) {
-          triggerFail('Час на копіювання смарт-ключа вийшов! Авто заблокувалося.');
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  });
+  }, [currentStage, failed, keySeq, plan.difficulty]);
 
   const handlePadTap = (padId: number) => {
     if (currentStage !== 'key_clone' || keyPhase !== 'input' || failed) return;
     setActivePad(padId);
-    window.setTimeout(() => setActivePad(null), 160);
+    window.setTimeout(() => setActivePad(null), 140);
 
     if (keySeq[keyInputIdx] !== padId) {
       triggerFail('Невірна RF-частота! Іммобілайзер увімкнув тривогу.');
@@ -135,24 +153,9 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     }
   };
 
-  // ================= STAGE 2: ALARM WIRES =================
+  // ================= MINI-GAME 2: ALARM WIRES =================
   const alarmPuzzle = useMemo(() => generateAlarmPuzzle(plan.difficulty), [plan.difficulty]);
   const [cutWires, setCutWires] = useState<string[]>([]);
-  const [wireTimeLeft, setWireTimeLeft] = useState(hasProCracker ? 20 : 15);
-
-  useEffect(() => {
-    if (currentStage !== 'alarm_wires' || failed) return;
-    const id = window.setInterval(() => {
-      setWireTimeLeft((t) => {
-        if (t <= 1) {
-          triggerFail('Сигналізація встигла передати тривогу на пульт охорони!');
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  });
 
   const handleCutWire = (wireId: string) => {
     if (currentStage !== 'alarm_wires' || failed || cutWires.includes(wireId)) return;
@@ -168,34 +171,42 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     }
   };
 
-  // ================= STAGE 3: GPS JAMMER =================
-  const gpsTargets = useMemo(() => [42, 68, 28], []);
-  const [gpsValues, setGpsValues] = useState<number[]>([15, 25, 82]);
-  const [gpsTimeLeft, setGpsTimeLeft] = useState(hasProCracker ? 22 : 16);
-  const gpsTolerance = hasProCracker ? 10 : 7;
+  // ================= MINI-GAME 3: ECU PIN HEX MATRIX =================
+  const initialEcu = useMemo(() => generateEcuPuzzle(plan.difficulty), [plan.difficulty]);
+  const [ecuGrid, setEcuGrid] = useState<string[]>(initialEcu.grid);
+  const [ecuIdx, setEcuIdx] = useState(0);
 
-  useEffect(() => {
-    if (currentStage !== 'gps_jammer' || failed) return;
-    const id = window.setInterval(() => {
-      setGpsTimeLeft((t) => {
-        if (t <= 1) {
-          triggerFail('Супутник зафіксував координати авто! Поліція вже виїхала.');
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  });
+  const handleEcuTap = (code: string) => {
+    if (currentStage !== 'ecu_pin' || failed) return;
+    const expected = initialEcu.targets[ecuIdx];
+    if (code !== expected) {
+      triggerFail('Помилка інʼєкції в ЕБУ! Блок заблоковано назавжди!');
+      return;
+    }
+    const nextIdx = ecuIdx + 1;
+    if (nextIdx >= initialEcu.targets.length) {
+      advanceStage();
+    } else {
+      setEcuIdx(nextIdx);
+      if (initialEcu.shuffleOnHit) {
+        setEcuGrid((prev) => [...prev].sort(() => Math.random() - 0.5));
+      }
+    }
+  };
+
+  // ================= MINI-GAME 4: GPS JAMMER (4 CHANNELS) =================
+  const gpsTargets = useMemo(() => [36, 74, 24, 61], []);
+  const [gpsValues, setGpsValues] = useState<number[]>([10, 22, 85, 14]);
+  const gpsTolerance = hasProCracker ? 7 : 5;
 
   const isGpsLocked = (idx: number) => Math.abs(gpsValues[idx] - gpsTargets[idx]) <= gpsTolerance;
   const allGpsLocked = gpsValues.every((_, idx) => isGpsLocked(idx));
 
-  // ================= STAGE 4: LOCKPICK TIMING =================
-  const totalPins = plan.securityLevel >= 3 ? 4 : 3;
-  const zoneWidth = Math.max(14, Math.round(28 - plan.difficulty * 3.5));
-  const speed = 1.15 + plan.difficulty * 0.28;
-  const pinZones = useMemo(() => [36, 54, 24, 48], []);
+  // ================= MINI-GAME 5: LOCKPICK TIMING =================
+  const totalPins = plan.securityLevel >= 3 ? 5 : 4;
+  const zoneWidth = Math.max(10, Math.round(22 - plan.difficulty * 3.1));
+  const speed = 1.55 + plan.difficulty * 0.42;
+  const pinZones = useMemo(() => [34, 58, 22, 66, 42], []);
 
   const [pinIndex, setPinIndex] = useState(0);
   const [cursor, setCursor] = useState(10);
@@ -227,8 +238,8 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [currentStage, failed, speed, pinIndex]);
 
-  const handleLockpickAttempt = () => {
-    if (currentStage !== 'lockpick' || failed) return;
+  const handleLockpickAttempt = useCallback(() => {
+    if (currentStage !== 'lockpick' || failedRef.current) return;
     const pos = cursorRef.current;
     if (pos >= currentZoneStart && pos <= currentZoneEnd) {
       if (pinIndex >= totalPins - 1) {
@@ -239,34 +250,124 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     } else {
       triggerFail('ХРУСЬ! Відмичка зламалась у серцевині замка!');
     }
-  };
+  }, [currentStage, currentZoneStart, currentZoneEnd, pinIndex, totalPins, advanceStage, triggerFail]);
+
+  // ================= MINI-GAME 6: IGNITION HOTWIRE SYNC =================
+  const totalSparks = plan.securityLevel >= 4 ? 3 : 2;
+  const ignBandWidth = hasProCracker ? 17 : 13;
+  const ignBands = useMemo(() => [62, 46, 70], []);
+  const ignSpeed = 1.1 + plan.difficulty * 0.34;
+
+  const [sparkIdx, setSparkIdx] = useState(0);
+  const [ignVoltage, setIgnVoltage] = useState(0);
+  const [holdingIgn, setHoldingIgn] = useState(false);
+  const ignVoltageRef = useRef(0);
+
+  const ignBandStart = ignBands[sparkIdx] ?? 58;
+  const ignBandEnd = ignBandStart + ignBandWidth;
 
   useEffect(() => {
+    if (currentStage !== 'ignition_sync' || !holdingIgn || failed) return;
+    let rafId = 0;
+    const tick = () => {
+      const next = ignVoltageRef.current + ignSpeed;
+      ignVoltageRef.current = next;
+      setIgnVoltage(Math.min(100, next));
+      if (next >= 100) {
+        setHoldingIgn(false);
+        triggerFail('Перевантаження! Проводка запалювання згоріла!');
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [currentStage, holdingIgn, failed, ignSpeed, triggerFail]);
+
+  const startIgnitionHold = useCallback(() => {
+    if (currentStage !== 'ignition_sync' || failedRef.current || holdingIgn) return;
+    ignVoltageRef.current = 0;
+    setIgnVoltage(0);
+    setHoldingIgn(true);
+  }, [currentStage, holdingIgn]);
+
+  const releaseIgnitionHold = useCallback(() => {
+    if (currentStage !== 'ignition_sync' || !holdingIgn || failedRef.current) return;
+    setHoldingIgn(false);
+    const v = ignVoltageRef.current;
+    if (v >= ignBandStart && v <= ignBandEnd) {
+      ignVoltageRef.current = 0;
+      setIgnVoltage(0);
+      if (sparkIdx >= totalSparks - 1) {
+        advanceStage();
+      } else {
+        setSparkIdx((prev) => prev + 1);
+      }
+    } else {
+      triggerFail(`Іскра не в нормі (${Math.round(v)}%)! Стартер заблокувався.`);
+    }
+  }, [
+    currentStage,
+    holdingIgn,
+    ignBandStart,
+    ignBandEnd,
+    sparkIdx,
+    totalSparks,
+    advanceStage,
+    triggerFail,
+  ]);
+
+  // Keyboard support
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && currentStage === 'lockpick') {
+      if (e.code === 'Space') {
         e.preventDefault();
-        handleLockpickAttempt();
+        if (currentStage === 'lockpick') {
+          handleLockpickAttempt();
+        } else if (currentStage === 'ignition_sync' && !e.repeat) {
+          startIgnitionHold();
+        }
       } else if (e.code === 'Escape') {
         onCancel();
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && currentStage === 'ignition_sync') {
+        e.preventDefault();
+        releaseIgnitionHold();
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [
+    currentStage,
+    handleLockpickAttempt,
+    startIgnitionHold,
+    releaseIgnitionHold,
+    onCancel,
+  ]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/85 p-0 backdrop-blur-sm sm:items-center sm:p-4">
       <div className="safe-bottom max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-rose-500/40 bg-slate-900 p-5 shadow-2xl shadow-rose-950/50 sm:rounded-2xl sm:p-6">
         {/* Header */}
-        <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="mb-3 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="rounded-xl bg-rose-500/20 p-2.5 text-rose-400">
               {currentStage === 'key_clone' ? (
                 <Radio className="h-5 w-5" />
               ) : currentStage === 'alarm_wires' ? (
                 <Scissors className="h-5 w-5" />
+              ) : currentStage === 'ecu_pin' ? (
+                <Terminal className="h-5 w-5" />
               ) : currentStage === 'gps_jammer' ? (
                 <Cpu className="h-5 w-5" />
+              ) : currentStage === 'ignition_sync' ? (
+                <Flame className="h-5 w-5" />
               ) : (
                 <KeyRound className="h-5 w-5" />
               )}
@@ -289,6 +390,47 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
           </button>
         </div>
 
+        {/* SINGLE CONTINUOUS GLOBAL TIMER BAR */}
+        <div
+          className={`mb-4 rounded-xl border px-3.5 py-2.5 ${
+            timeLeftMs < 8000
+              ? 'border-rose-500/60 bg-rose-950/50 animate-pulse'
+              : timeLeftMs < 16000
+              ? 'border-amber-500/50 bg-amber-950/35'
+              : 'border-slate-700 bg-slate-950/80'
+          }`}
+        >
+          <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
+            <span className="flex items-center gap-1.5 text-slate-300">
+              <Timer className="h-4 w-4 text-rose-400" />
+              Загальний таймер на всі {plan.stages.length} етапи (не скидається!)
+            </span>
+            <span
+              className={`font-mono text-sm font-black ${
+                timeLeftMs < 8000
+                  ? 'text-rose-400'
+                  : timeLeftMs < 16000
+                  ? 'text-amber-300'
+                  : 'text-teal-300'
+              }`}
+            >
+              {secondsDisplay}с
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full transition-all duration-100 ${
+                timeLeftMs < 8000
+                  ? 'bg-rose-500'
+                  : timeLeftMs < 16000
+                  ? 'bg-amber-400'
+                  : 'bg-teal-400'
+              }`}
+              style={{ width: `${timePct}%` }}
+            />
+          </div>
+        </div>
+
         {/* Multi-Stage Roadmap */}
         <div className="mb-5 flex flex-wrap gap-1.5">
           {plan.stages.map((st, idx) => {
@@ -296,8 +438,8 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
             const active = idx === stageIdx;
             return (
               <div
-                key={st}
-                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                key={`${st}-${idx}`}
+                className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition sm:text-[11px] ${
                   done
                     ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
                     : active
@@ -324,16 +466,11 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
         {/* STAGE 1: KEY CLONE */}
         {!failed && currentStage === 'key_clone' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>
-                {keyPhase === 'showing'
-                  ? 'Запамʼятайте послідовність сигналу ключа...'
-                  : `Повторіть код ключа (${keyInputIdx}/${keySeq.length})`}
-              </span>
-              <span className="flex items-center gap-1 font-mono font-bold text-amber-300">
-                <Timer className="h-3.5 w-3.5" /> {keyTimeLeft}с
-              </span>
-            </div>
+            <p className="text-xs font-medium text-slate-300">
+              {keyPhase === 'showing'
+                ? `Запамʼятайте ${keySeq.length} RF-імпульсів смарт-ключа...`
+                : `Повторіть код смарт-ключа (${keyInputIdx}/${keySeq.length})`}
+            </p>
 
             <div className="grid grid-cols-2 gap-2.5">
               {RF_PADS.map((pad) => {
@@ -348,9 +485,9 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
                       e.preventDefault();
                       handlePadTap(pad.id);
                     }}
-                    className={`flex min-h-[72px] select-none flex-col items-center justify-center rounded-xl border p-3 transition ${
+                    className={`flex min-h-[70px] select-none flex-col items-center justify-center rounded-xl border p-3 transition ${
                       lit
-                        ? 'border-teal-300 bg-teal-400 text-slate-950 shadow-lg shadow-teal-400/30 scale-[0.98]'
+                        ? 'scale-[0.98] border-teal-300 bg-teal-400 text-slate-950 shadow-lg shadow-teal-400/30'
                         : keyPhase === 'showing'
                         ? 'border-slate-800 bg-slate-950 text-slate-500'
                         : 'border-slate-700 bg-slate-800 text-white hover:border-teal-500/50 active:scale-95'
@@ -367,14 +504,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
 
         {/* STAGE 2: ALARM WIRES */}
         {!failed && currentStage === 'alarm_wires' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>Відключіть блок сигналізації</span>
-              <span className="flex items-center gap-1 font-mono font-bold text-amber-300">
-                <Timer className="h-3.5 w-3.5" /> {wireTimeLeft}с
-              </span>
-            </div>
-
+          <div className="space-y-3">
             <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-xs font-medium text-amber-200">
               {alarmPuzzle.clue}
             </div>
@@ -388,7 +518,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
                     type="button"
                     disabled={isCut}
                     onClick={() => handleCutWire(wire.id)}
-                    className={`flex min-h-[46px] w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3.5 py-2 text-left transition ${
                       isCut
                         ? 'border-slate-800 bg-slate-950/50 opacity-40'
                         : 'border-slate-700 bg-slate-800 hover:border-slate-500 active:scale-[0.99]'
@@ -397,9 +527,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
                     <div className="flex items-center gap-3">
                       <span
                         className="h-3.5 w-10 rounded-full border border-white/20"
-                        style={{
-                          backgroundColor: isCut ? '#334155' : wire.colorHex,
-                        }}
+                        style={{ backgroundColor: isCut ? '#334155' : wire.colorHex }}
                       />
                       <div>
                         <span className="block text-xs font-bold text-white">{wire.colorName}</span>
@@ -417,43 +545,88 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
           </div>
         )}
 
-        {/* STAGE 3: GPS JAMMER */}
-        {!failed && currentStage === 'gps_jammer' && (
+        {/* STAGE 3: ECU PIN HEX MATRIX */}
+        {!failed && currentStage === 'ecu_pin' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>Налаштуйте 3 канали глушника у зелену зону</span>
-              <span className="flex items-center gap-1 font-mono font-bold text-amber-300">
-                <Timer className="h-3.5 w-3.5" /> {gpsTimeLeft}с
-              </span>
+            <div className="rounded-xl border border-sky-500/30 bg-slate-950/80 p-3">
+              <p className="mb-2 text-xs text-slate-400">
+                Введіть байти доступу в ЕБУ по черзі
+                {initialEcu.shuffleOnHit ? ' (матриця перемішується!)' : ''}:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {initialEcu.targets.map((code, idx) => {
+                  const done = idx < ecuIdx;
+                  const current = idx === ecuIdx;
+                  return (
+                    <span
+                      key={`${code}-${idx}`}
+                      className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-extrabold ${
+                        done
+                          ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-300 line-through'
+                          : current
+                          ? 'border-sky-400 bg-sky-500/25 text-white ring-2 ring-sky-400/40'
+                          : 'border-slate-800 bg-slate-900 text-slate-500'
+                      }`}
+                    >
+                      {code}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              {ecuGrid.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    handleEcuTap(code);
+                  }}
+                  className="min-h-[54px] select-none rounded-xl border border-slate-700 bg-slate-800 font-mono text-base font-black text-slate-100 transition hover:border-sky-400 hover:bg-slate-700 active:scale-95"
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* STAGE 4: GPS JAMMER (4 CHANNELS) */}
+        {!failed && currentStage === 'gps_jammer' && (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-300">
+              Заглушіть усі 4 супутникові канали у вузьку зелену зону:
+            </p>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
               {gpsValues.map((val, idx) => {
                 const target = gpsTargets[idx];
                 const locked = isGpsLocked(idx);
                 return (
                   <div
                     key={idx}
-                    className={`rounded-xl border p-3 ${
+                    className={`rounded-xl border p-2.5 ${
                       locked
                         ? 'border-emerald-500/50 bg-emerald-950/30'
                         : 'border-slate-800 bg-slate-950/70'
                     }`}
                   >
-                    <div className="mb-2 flex items-center justify-between text-xs">
+                    <div className="mb-1.5 flex items-center justify-between text-xs">
                       <span className="font-bold text-slate-200">Канал #{idx + 1}</span>
                       <span
-                        className={`font-mono font-bold ${
+                        className={`font-mono text-[11px] font-bold ${
                           locked ? 'text-emerald-400' : 'text-amber-300'
                         }`}
                       >
-                        {locked ? 'ЗАГЛУШЕНО ✓' : `${1500 + val} MHz`}
+                        {locked ? 'ОК ✓' : `${1500 + val} MHz`}
                       </span>
                     </div>
 
-                    <div className="relative mb-2 h-3 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="relative mb-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
                       <div
-                        className="absolute inset-y-0 bg-emerald-500/40"
+                        className="absolute inset-y-0 bg-emerald-500/45"
                         style={{
                           left: `${Math.max(0, target - gpsTolerance)}%`,
                           width: `${gpsTolerance * 2}%`,
@@ -487,16 +660,16 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
               onClick={advanceStage}
               className="min-h-[46px] w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {allGpsLocked ? 'Заглушити супутник і йти далі' : 'Вирівняйте всі 3 канали'}
+              {allGpsLocked ? 'Заглушити супутник і йти далі' : 'Вирівняйте всі 4 канали'}
             </button>
           </div>
         )}
 
-        {/* STAGE 4: LOCKPICK */}
+        {/* STAGE 5: LOCKPICK TIMING */}
         {!failed && currentStage === 'lockpick' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>Пін {pinIndex + 1} з {totalPins} • Торкніться у зеленій зоні</span>
+              <span>Пін {pinIndex + 1} з {totalPins} • Ловіть курсор у зеленій зоні</span>
             </div>
 
             <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${totalPins}, 1fr)` }}>
@@ -545,6 +718,61 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
               className="min-h-[48px] w-full select-none rounded-xl bg-rose-500 py-3 text-sm font-bold text-white shadow-lg shadow-rose-500/20 transition hover:bg-rose-400 active:scale-95"
             >
               Зламати пін (Пробіл / Тап)
+            </button>
+          </div>
+        )}
+
+        {/* STAGE 6: IGNITION HOTWIRE SYNC */}
+        {!failed && currentStage === 'ignition_sync' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>Затисніть кнопку та відпустіть у зеленій зоні напруги</span>
+              <span className="font-mono font-bold text-amber-300">
+                Іскра {sparkIdx + 1}/{totalSparks}
+              </span>
+            </div>
+
+            <div className="relative h-12 w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+              <div
+                className="absolute inset-y-0 border-x-2 border-emerald-400 bg-emerald-500/30"
+                style={{
+                  left: `${ignBandStart}%`,
+                  width: `${ignBandWidth}%`,
+                }}
+              />
+              <div
+                className={`h-full transition-none ${
+                  ignVoltage >= ignBandStart && ignVoltage <= ignBandEnd
+                    ? 'bg-emerald-400/75'
+                    : ignVoltage > ignBandEnd
+                    ? 'bg-rose-500/75'
+                    : 'bg-amber-400/75'
+                }`}
+                style={{ width: `${ignVoltage}%` }}
+              />
+              <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-extrabold text-white drop-shadow">
+                {Math.round(ignVoltage)}% напруги
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                startIgnitionHold();
+              }}
+              onPointerUp={(e) => {
+                e.preventDefault();
+                releaseIgnitionHold();
+              }}
+              onPointerCancel={() => releaseIgnitionHold()}
+              className={`min-h-[54px] w-full select-none rounded-xl py-3 text-sm font-extrabold transition ${
+                holdingIgn
+                  ? 'scale-[0.98] bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/30'
+                  : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+              }`}
+            >
+              {holdingIgn ? 'Тримайте... і ВІДПУСТІТЬ у зеленій зоні!' : 'Затиснути дроти (або Пробіл)'}
             </button>
           </div>
         )}

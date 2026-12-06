@@ -7,7 +7,7 @@ import {
   generateShadowListings,
 } from '../carGenerator';
 import { CAR_MODELS } from '../catalog';
-import { generateAlarmPuzzle, getHeistPlan } from '../heistEngine';
+import { generateAlarmPuzzle, generateEcuPuzzle, getHeistPlan } from '../heistEngine';
 import {
   acquireShadowCar,
   advanceDay,
@@ -81,7 +81,7 @@ describe('catalog', () => {
 });
 
 describe('heistEngine', () => {
-  it('scales heist stages from 1 (cheap) up to 4 (VIP luxury/supercar)', () => {
+  it('scales heist stages from 2 (cheap) up to 6 (VIP luxury/supercar) with single global timer', () => {
     const lanos = makeSampleCar({
       modelId: 'daewoo-lanos',
       brand: 'Daewoo',
@@ -123,26 +123,42 @@ describe('heistEngine', () => {
     const p4 = getHeistPlan(rolls);
 
     expect(p1.securityLevel).toBe(1);
-    expect(p1.stages).toEqual(['lockpick']);
+    expect(p1.stages).toEqual(['lockpick', 'ignition_sync']);
+    expect(p1.totalSeconds).toBeGreaterThan(0);
 
     expect(p2.securityLevel).toBe(2);
-    expect(p2.stages).toEqual(['key_clone', 'lockpick']);
+    expect(p2.stages).toEqual(['key_clone', 'lockpick', 'ignition_sync']);
 
     expect(p3.securityLevel).toBe(3);
-    expect(p3.stages).toEqual(['key_clone', 'alarm_wires', 'lockpick']);
+    expect(p3.stages).toEqual(['key_clone', 'alarm_wires', 'ecu_pin', 'lockpick']);
 
     expect(p4.securityLevel).toBe(4);
-    expect(p4.stages).toEqual(['key_clone', 'alarm_wires', 'gps_jammer', 'lockpick']);
+    expect(p4.stages).toEqual([
+      'key_clone',
+      'alarm_wires',
+      'ecu_pin',
+      'gps_jammer',
+      'lockpick',
+      'ignition_sync',
+    ]);
+    expect(p4.stages).toHaveLength(6);
 
     const p4Pro = getHeistPlan(rolls, true);
     expect(p4Pro.difficulty).toBeLessThan(p4.difficulty);
+    expect(p4Pro.totalSeconds).toBeGreaterThan(p4.totalSeconds);
   });
 
-  it('generates valid alarm puzzles matching difficulty', () => {
-    const puzzle = generateAlarmPuzzle(3.2);
-    expect(puzzle.wires.length).toBe(5);
-    expect(puzzle.requiredOrder.length).toBe(3);
-    expect(puzzle.clue.length).toBeGreaterThan(10);
+  it('generates valid alarm and ECU puzzles matching high difficulty', () => {
+    const alarm = generateAlarmPuzzle(3.7);
+    expect(alarm.wires).toHaveLength(6);
+    expect(alarm.requiredOrder).toHaveLength(4);
+    expect(alarm.clue.length).toBeGreaterThan(10);
+
+    const ecu = generateEcuPuzzle(3.7);
+    expect(ecu.grid).toHaveLength(9);
+    expect(new Set(ecu.grid).size).toBe(9);
+    expect(ecu.targets).toHaveLength(5);
+    expect(ecu.shuffleOnHit).toBe(true);
   });
 });
 

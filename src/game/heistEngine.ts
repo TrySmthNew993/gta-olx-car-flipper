@@ -1,27 +1,36 @@
 import { calculateMarketValue } from './carGenerator';
-import type { AlarmPuzzle, AlarmWire, CarInstance, HeistPlan, HeistStageType } from './types';
+import type {
+  AlarmPuzzle,
+  AlarmWire,
+  CarInstance,
+  EcuPuzzle,
+  HeistPlan,
+  HeistStageType,
+} from './types';
 
 export const HEIST_STAGE_LABELS: Record<HeistStageType, string> = {
   key_clone: 'Копія ключа',
   alarm_wires: 'Сигналізація',
+  ecu_pin: 'Код ЕБУ',
   gps_jammer: 'GPS-глушник',
   lockpick: 'Замок',
+  ignition_sync: 'Запалювання',
 };
 
 /**
- * Scales heist complexity, number of security mini-games, speed/difficulty,
- * and police heat directly by the car's clean market value.
+ * Scales heist complexity, number of security mini-games (up to 6 at Tier 4),
+ * global time limit, and police heat directly by the car's clean market value.
  */
 export function getHeistPlan(car: CarInstance, hasProCracker = false): HeistPlan {
   const cleanValue = calculateMarketValue({ ...car, vinClean: true });
-  const ease = hasProCracker ? 0.45 : 0;
 
   if (cleanValue < 12000) {
     return {
       securityLevel: 1,
-      label: 'Базовий замок',
-      stages: ['lockpick'],
-      difficulty: Math.max(0.85, 1.0 - ease * 0.3),
+      label: 'Базовий захист',
+      stages: ['lockpick', 'ignition_sync'],
+      totalSeconds: hasProCracker ? 24 : 18,
+      difficulty: hasProCracker ? 1.05 : 1.35,
       heatOnSuccess: 8,
       heatOnFail: 12,
     };
@@ -30,9 +39,10 @@ export function getHeistPlan(car: CarInstance, hasProCracker = false): HeistPlan
   if (cleanValue < 35000) {
     return {
       securityLevel: 2,
-      label: 'Смарт-ключ + Замок',
-      stages: ['key_clone', 'lockpick'],
-      difficulty: Math.max(1.2, 1.8 - ease),
+      label: 'Смарт-ключ + Запалювання',
+      stages: ['key_clone', 'lockpick', 'ignition_sync'],
+      totalSeconds: hasProCracker ? 34 : 27,
+      difficulty: hasProCracker ? 1.7 : 2.1,
       heatOnSuccess: 11,
       heatOnFail: 16,
     };
@@ -41,21 +51,23 @@ export function getHeistPlan(car: CarInstance, hasProCracker = false): HeistPlan
   if (cleanValue < 85000) {
     return {
       securityLevel: 3,
-      label: 'Сигналізація + Ретранслятор',
-      stages: ['key_clone', 'alarm_wires', 'lockpick'],
-      difficulty: Math.max(1.7, 2.6 - ease),
-      heatOnSuccess: 14,
-      heatOnFail: 20,
+      label: 'Іммобілайзер + ЕБУ',
+      stages: ['key_clone', 'alarm_wires', 'ecu_pin', 'lockpick'],
+      totalSeconds: hasProCracker ? 46 : 37,
+      difficulty: hasProCracker ? 2.45 : 2.9,
+      heatOnSuccess: 15,
+      heatOnFail: 21,
     };
   }
 
   return {
     securityLevel: 4,
-    label: 'Супутниковий захист VIP',
-    stages: ['key_clone', 'alarm_wires', 'gps_jammer', 'lockpick'],
-    difficulty: Math.max(2.3, 3.4 - ease),
-    heatOnSuccess: 18,
-    heatOnFail: 24,
+    label: 'VIP Супутниковий комплекс',
+    stages: ['key_clone', 'alarm_wires', 'ecu_pin', 'gps_jammer', 'lockpick', 'ignition_sync'],
+    totalSeconds: hasProCracker ? 64 : 52,
+    difficulty: hasProCracker ? 3.2 : 3.7,
+    heatOnSuccess: 20,
+    heatOnFail: 26,
   };
 }
 
@@ -73,11 +85,12 @@ const WIRE_POOL: AlarmWire[] = [
   { id: 'yellow', colorName: 'Жовтий', colorHex: '#eab308', label: 'Іммобілайзер' },
   { id: 'green', colorName: 'Зелений', colorHex: '#22c55e', label: 'Датчик удару' },
   { id: 'purple', colorName: 'Фіолетовий', colorHex: '#a855f7', label: 'Реле стартера' },
+  { id: 'white', colorName: 'Білий', colorHex: '#e2e8f0', label: 'Блок GSM-оповіщення' },
 ];
 
 export function generateAlarmPuzzle(difficulty: number): AlarmPuzzle {
-  const wireCount = difficulty >= 2.8 ? 5 : 4;
-  const cutCount = difficulty >= 2.8 ? 3 : 2;
+  const wireCount = difficulty >= 3.2 ? 6 : 5;
+  const cutCount = difficulty >= 3.2 ? 4 : 3;
 
   const shuffled = [...WIRE_POOL].slice(0, wireCount).sort(() => Math.random() - 0.5);
   const targets = shuffled.slice(0, cutCount);
@@ -90,5 +103,35 @@ export function generateAlarmPuzzle(difficulty: number): AlarmPuzzle {
     wires: shuffled,
     clue,
     requiredOrder: targets.map((w) => w.id),
+  };
+}
+
+const HEX_POOL = [
+  '4A',
+  '9F',
+  'C2',
+  '0E',
+  '7B',
+  'D5',
+  '3C',
+  '81',
+  'F0',
+  '19',
+  'A7',
+  '6E',
+  'B4',
+  '2D',
+  'E8',
+];
+
+export function generateEcuPuzzle(difficulty: number): EcuPuzzle {
+  const grid = [...HEX_POOL].sort(() => Math.random() - 0.5).slice(0, 9);
+  const targetCount = difficulty >= 3.2 ? 5 : 4;
+  const targets = [...grid].sort(() => Math.random() - 0.5).slice(0, targetCount);
+
+  return {
+    grid,
+    targets,
+    shuffleOnHit: difficulty >= 3.2,
   };
 }

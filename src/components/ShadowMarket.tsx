@@ -33,8 +33,8 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
               Тіньовий Чат • «Гарячі» наводки
             </h2>
             <p className="text-xs text-slate-300">
-              Чим дорожча тачка — тим складніший захист (до 4 етапів: смарт-ключ, сигналізація,
-              GPS-глушник та замок). Після перегону обовʼязково перебийте VIN!
+              Чим дорожча тачка — тим складніший захист (до 6 етапів: смарт-ключ, сигналізація,
+              код ЕБУ, GPS-глушник, замок і запалювання) під одним спільним таймером без скидання!
             </p>
           </div>
         </div>
@@ -82,7 +82,9 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
                         <Lock className="h-3 w-3" />
                         Захист {plan.securityLevel}/4
                       </span>
-                      <span className="text-[11px] font-medium text-slate-400">{plan.label}</span>
+                      <span className="text-[11px] font-medium text-slate-400">
+                        {plan.label} • ⏱ {plan.totalSeconds}с
+                      </span>
                     </div>
                     <h3 className="mt-1 font-bold text-white">
                       {car.brand} {car.name} ({car.year})
@@ -148,7 +150,7 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
                       ? 'Гараж переповнений'
                       : !canAfford
                       ? `Потрібно $${listing.askingPrice.toLocaleString()}`
-                      : `Почати злом (${plan.stages.length} ет.) • $${listing.askingPrice.toLocaleString()}`}
+                      : `Почати злом (${plan.stages.length} ет. • ${plan.totalSeconds}с) • $${listing.askingPrice.toLocaleString()}`}
                   </button>
                 )}
               </div>

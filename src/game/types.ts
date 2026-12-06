@@ -174,12 +174,19 @@ export interface AchievementDefinition {
   rewardMoney: number;
 }
 
-export type HeistStageType = 'lockpick' | 'key_clone' | 'alarm_wires' | 'gps_jammer';
+export type HeistStageType =
+  | 'lockpick'
+  | 'key_clone'
+  | 'alarm_wires'
+  | 'ecu_pin'
+  | 'gps_jammer'
+  | 'ignition_sync';
 
 export interface HeistPlan {
   securityLevel: 1 | 2 | 3 | 4;
   label: string;
   stages: HeistStageType[];
+  totalSeconds: number;
   difficulty: number; // 1.0 - 4.0
   heatOnSuccess: number;
   heatOnFail: number;
@@ -196,6 +203,12 @@ export interface AlarmPuzzle {
   wires: AlarmWire[];
   clue: string;
   requiredOrder: string[]; // wire ids to cut in order
+}
+
+export interface EcuPuzzle {
+  grid: string[]; // 9 hex codes
+  targets: string[]; // ordered sequence to tap
+  shuffleOnHit: boolean;
 }
 
 export interface PlayerStats {
