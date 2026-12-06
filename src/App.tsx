@@ -360,6 +360,7 @@ export function App() {
       {lockpickTarget && (
         <LockpickModal
           listing={lockpickTarget}
+          playerMoney={state.money}
           hasProCracker={hasProCracker}
           onCancel={() => {
             setLockpickTarget(null);
@@ -371,9 +372,15 @@ export function App() {
           onComplete={(success) => {
             const target = lockpickTarget;
             setLockpickTarget(null);
-            const res = acquireShadowCar(state, target.id, success, true);
-            applyResult(res);
-            if (res.ok) setActiveTab('garage');
+            setState((prev) => {
+              const res = acquireShadowCar(prev, target.id, success, true);
+              setToast({
+                text: res.message,
+                type: res.eventType ?? (res.ok ? 'info' : 'warning'),
+              });
+              if (res.ok) setActiveTab('garage');
+              return res.state;
+            });
           }}
         />
       )}

@@ -22,6 +22,7 @@ import type { MarketListing } from '../game/types';
 
 interface LockpickModalProps {
   listing: MarketListing;
+  playerMoney: number;
   hasProCracker?: boolean;
   onComplete: (success: boolean) => void;
   onCancel: () => void;
@@ -36,6 +37,7 @@ const RF_PADS = [
 
 export const LockpickModal: React.FC<LockpickModalProps> = ({
   listing,
+  playerMoney,
   hasProCracker = false,
   onComplete,
   onCancel,
@@ -379,6 +381,10 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
               <p className="text-xs text-amber-300">
                 Захист {plan.securityLevel}/4 • {plan.label}
                 {hasProCracker ? ' (PRO)' : ''}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Знято за наводку: <span className="font-mono font-bold text-rose-300">-${listing.askingPrice.toLocaleString()}</span> • Баланс:{' '}
+                <span className="font-mono font-bold text-emerald-300">${playerMoney.toLocaleString()}</span>
               </p>
             </div>
           </div>
