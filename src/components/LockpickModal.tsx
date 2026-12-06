@@ -112,19 +112,19 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
   useEffect(() => {
     if (currentStage !== 'key_clone' || failed) return;
 
-    const stepMs = Math.max(270, Math.round(430 - plan.difficulty * 42));
+    const stepMs = Math.max(480, Math.round(680 - plan.difficulty * 48));
     const timers: number[] = [];
 
     keySeq.forEach((padId, idx) => {
       timers.push(
         window.setTimeout(() => {
           setActivePad(padId);
-        }, 260 + idx * stepMs)
+        }, 380 + idx * stepMs)
       );
       timers.push(
         window.setTimeout(() => {
           setActivePad(null);
-        }, 260 + idx * stepMs + Math.round(stepMs * 0.62))
+        }, 380 + idx * stepMs + Math.round(stepMs * 0.68))
       );
     });
 
@@ -132,7 +132,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
       window.setTimeout(() => {
         setActivePad(null);
         setKeyPhase('input');
-      }, 340 + keySeq.length * stepMs)
+      }, 460 + keySeq.length * stepMs)
     );
 
     return () => timers.forEach((t) => clearTimeout(t));
@@ -206,8 +206,8 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
 
   // ================= MINI-GAME 5: LOCKPICK TIMING =================
   const totalPins = plan.securityLevel >= 3 ? 5 : 4;
-  const zoneWidth = Math.max(10, Math.round(22 - plan.difficulty * 3.1));
-  const speed = 1.55 + plan.difficulty * 0.42;
+  const zoneWidth = Math.max(13, Math.round(24 - plan.difficulty * 2.6));
+  const speed = 1.25 + plan.difficulty * 0.24;
   const pinZones = useMemo(() => [34, 58, 22, 66, 42], []);
 
   const [pinIndex, setPinIndex] = useState(0);
@@ -223,8 +223,11 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     cursorRef.current = 10;
     dirRef.current = 1;
     let rafId = 0;
-    const tick = () => {
-      let next = cursorRef.current + dirRef.current * speed;
+    let lastTime = performance.now();
+    const tick = (now: number) => {
+      const dtScale = Math.min(2.5, Math.max(0.25, (now - lastTime) / 16.667));
+      lastTime = now;
+      let next = cursorRef.current + dirRef.current * speed * dtScale;
       if (next >= 96) {
         next = 96;
         dirRef.current = -1;
@@ -258,7 +261,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
   const totalSparks = plan.securityLevel >= 4 ? 3 : 2;
   const ignBandWidth = hasProCracker ? 17 : 13;
   const ignBands = useMemo(() => [62, 46, 70], []);
-  const ignSpeed = 1.1 + plan.difficulty * 0.34;
+  const ignSpeed = 1.0 + plan.difficulty * 0.24;
 
   const [sparkIdx, setSparkIdx] = useState(0);
   const [ignVoltage, setIgnVoltage] = useState(0);
@@ -271,8 +274,11 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
   useEffect(() => {
     if (currentStage !== 'ignition_sync' || !holdingIgn || failed) return;
     let rafId = 0;
-    const tick = () => {
-      const next = ignVoltageRef.current + ignSpeed;
+    let lastTime = performance.now();
+    const tick = (now: number) => {
+      const dtScale = Math.min(2.5, Math.max(0.25, (now - lastTime) / 16.667));
+      lastTime = now;
+      const next = ignVoltageRef.current + ignSpeed * dtScale;
       ignVoltageRef.current = next;
       setIgnVoltage(Math.min(100, next));
       if (next >= 100) {
