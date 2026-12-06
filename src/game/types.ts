@@ -109,9 +109,16 @@ export interface CareerOrigin {
   startReputation: number;
   startGarageCapacity: number;
   startPerks: PerkId[];
-  stoDiscountBonus: number; // e.g. 0.25 = 25% off
+  stoDiscountBonus: number; // e.g. 0.25 = 25% off, -0.25 = 25% more expensive
   heatMultiplier: number; // e.g. 0.75 = 25% less heat
   sellPriceBonus: number; // e.g. 0.05 = +5% offers
+  olxBuyMarkup: number; // e.g. 1.18 = +18% on white market
+  offerCountDelta: number; // e.g. -1 = fewer buyers
+  dailyGarageUpkeep: number; // e.g. 350 = daily rent
+  startsWithShadowLocked: boolean;
+  earlySellPenalty: number; // e.g. -0.15 early game penalty
+  pros: string[];
+  cons: string[];
 }
 
 export type MarketEventId =
@@ -231,6 +238,7 @@ export interface PlayerState {
   policeHeat: number; // 0 - 100 (0-5 stars)
   garageCapacity: number;
   origin: CareerOriginId;
+  shadowUnlocked: boolean;
   activeEvent: MarketEvent;
   contracts: Contract[];
   perks: PerkId[];

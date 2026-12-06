@@ -10,13 +10,15 @@ import {
 } from 'lucide-react';
 import { calculateMarketValue } from '../game/carGenerator';
 import { CAR_CLASS_LABELS } from '../game/catalog';
-import type { CarClass, MarketListing } from '../game/types';
+import { getEffectiveOlxAskingPrice } from '../game/marketEngine';
+import type { CarClass, CareerOriginId, MarketListing } from '../game/types';
 import { CarVisual } from './CarVisual';
 
 interface OlxMarketplaceProps {
   listings: MarketListing[];
   playerMoney: number;
   inspectCost: number;
+  originId: CareerOriginId;
   garageFull: boolean;
   onInspect: (listingId: string) => void;
   onOpenBuyChat: (listing: MarketListing) => void;
@@ -26,6 +28,7 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
   listings,
   playerMoney,
   inspectCost,
+  originId,
   garageFull,
   onInspect,
   onOpenBuyChat,
@@ -46,10 +49,18 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
       );
     });
 
-    if (sortBy === 'price_asc') return [...list].sort((a, b) => a.askingPrice - b.askingPrice);
-    if (sortBy === 'price_desc') return [...list].sort((a, b) => b.askingPrice - a.askingPrice);
+    if (sortBy === 'price_asc') {
+      return [...list].sort(
+        (a, b) => getEffectiveOlxAskingPrice(a, originId) - getEffectiveOlxAskingPrice(b, originId)
+      );
+    }
+    if (sortBy === 'price_desc') {
+      return [...list].sort(
+        (a, b) => getEffectiveOlxAskingPrice(b, originId) - getEffectiveOlxAskingPrice(a, originId)
+      );
+    }
     return list;
-  }, [listings, search, classFilter, sortBy]);
+  }, [listings, search, classFilter, sortBy, originId]);
 
   return (
     <div className="space-y-5">
@@ -97,6 +108,13 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
         </div>
       </div>
 
+      {/* Phantom Markup Notice */}
+      {originId === 'phantom' && (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-950/35 px-4 py-2.5 text-xs text-rose-200">
+          На білому ринку вам не довіряють («Нічний Угонщик»): продавці на OLX накидають +18% до ціни.
+        </div>
+      )}
+
       {/* Listings Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.map((listing) => {
@@ -132,7 +150,7 @@ export const OlxMarketplace: React.FC<OlxMarketplaceProps> = ({
                   </div>
 
                   <span className="shrink-0 font-mono text-lg font-extrabold text-emerald-400">
-                    ${listing.askingPrice.toLocaleString()}
+                    ${getEffectiveOlxAskingPrice(listing, originId).toLocaleString()}
                   </span>
                 </div>
 

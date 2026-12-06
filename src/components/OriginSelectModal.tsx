@@ -48,6 +48,18 @@ export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({ onSelect, 
                 </div>
                 <p className="mt-1 text-xs font-semibold text-emerald-400">{origin.subtitle}</p>
                 <p className="mt-2 text-xs text-slate-400">{origin.description}</p>
+                <div className="mt-2.5 space-y-1 text-[11px]">
+                  {origin.pros.map((p) => (
+                    <p key={p} className="text-emerald-300">
+                      + {p}
+                    </p>
+                  ))}
+                  {origin.cons.map((c) => (
+                    <p key={c} className="text-rose-300">
+                      − {c}
+                    </p>
+                  ))}
+                </div>
               </div>
               <span className="mt-3 text-xs font-bold text-teal-300">Почати цей шлях →</span>
             </button>

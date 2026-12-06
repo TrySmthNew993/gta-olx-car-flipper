@@ -19,6 +19,9 @@ import {
   evaluateSellNegotiation,
   forgeVin,
   getEffectiveInspectCost,
+  getEffectiveOlxAskingPrice,
+  getEffectiveSellBonus,
+  getStoDiscount,
   inspectOlxListing,
   listCarOnOlx,
   repairCar,
@@ -185,17 +188,34 @@ describe('carGenerator', () => {
 });
 
 describe('marketEngine & replayability', () => {
-  it('supports distinct career origins and business perks', () => {
+  it('supports distinct career origins with unique pros/cons and business perks', () => {
+    const honest = createInitialState('honest');
+    expect(honest.shadowUnlocked).toBe(false);
+    expect(getStoDiscount(honest)).toBeGreaterThan(0);
+    const lockedHeist = startShadowHeist(honest, honest.shadowListings[0].id);
+    expect(lockedHeist.ok).toBe(false);
+
     const phantom = createInitialState('phantom');
+    expect(phantom.shadowUnlocked).toBe(true);
     expect(phantom.perks).toContain('pro_cracker');
     expect(phantom.money).toBe(5500);
+    const olxListing = phantom.olxListings[0];
+    expect(getEffectiveOlxAskingPrice(olxListing, 'phantom')).toBeGreaterThan(olxListing.askingPrice);
+    expect(getEffectiveSellBonus(phantom)).toBeLessThan(0);
 
     const pechersk = createInitialState('pechersk');
     expect(pechersk.garageCapacity).toBe(4);
     expect(pechersk.money).toBe(16000);
+    expect(getStoDiscount(pechersk)).toBeLessThan(0);
+    const day2Pechersk = advanceDay(pechersk).state;
+    expect(day2Pechersk.money).toBe(16000 - 350);
 
     const hardcore = createInitialState('hardcore');
     expect(hardcore.money).toBe(3300);
+    expect(getEffectiveSellBonus(hardcore)).toBe(-0.15);
+    expect(
+      getEffectiveSellBonus({ ...hardcore, stats: { ...hardcore.stats, carsSold: 3 } })
+    ).toBe(0.08);
 
     const perkRes = buyPerk(pechersk, 'free_vin');
     expect(perkRes.ok).toBe(true);
@@ -305,7 +325,7 @@ describe('marketEngine & replayability', () => {
   });
 
   it('deducts shadow tip upfront and keeps money spent on failure', () => {
-    let state = { ...createInitialState('honest'), money: 50000 };
+    let state = { ...createInitialState('pechersk'), money: 50000 };
     const shadowTarget1 = state.shadowListings[0];
     const startRes1 = startShadowHeist(state, shadowTarget1.id);
     expect(startRes1.ok).toBe(true);

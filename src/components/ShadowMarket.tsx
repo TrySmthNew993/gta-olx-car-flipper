@@ -10,6 +10,7 @@ interface ShadowMarketProps {
   playerMoney: number;
   garageFull: boolean;
   hasProCracker: boolean;
+  shadowUnlocked: boolean;
   onStartSteal: (listing: MarketListing) => void;
 }
 
@@ -18,8 +19,24 @@ export const ShadowMarket: React.FC<ShadowMarketProps> = ({
   playerMoney,
   garageFull,
   hasProCracker,
+  shadowUnlocked,
   onStartSteal,
 }) => {
+  if (!shadowUnlocked) {
+    return (
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center sm:p-12">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-950/50 text-rose-400">
+          <Lock className="h-7 w-7" />
+        </div>
+        <h2 className="text-lg font-extrabold text-white">Тіньовий Чат заблоковано</h2>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-400 sm:text-sm">
+          Ви стартували як <strong className="text-teal-300">Чесний Перекуп</strong>, тож у вас
+          поки немає контактів у кримінальному світі. Продавайте легальні авто на OLX — згодом
+          випадковий покупець надішле вам закрите запрошення!
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-5">
       {/* Darknet Warning Banner */}

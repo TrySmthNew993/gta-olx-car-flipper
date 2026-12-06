@@ -26,6 +26,7 @@ import {
   createInitialState,
   forgeVin,
   getEffectiveInspectCost,
+  getEffectiveOlxAskingPrice,
   getStoDiscount,
   inspectOlxListing,
   listCarOnOlx,
@@ -63,7 +64,10 @@ function loadSavedState(): PlayerState {
     ) {
       return createInitialState();
     }
-    return parsed;
+    return {
+      ...parsed,
+      shadowUnlocked: parsed.shadowUnlocked ?? true,
+    };
   } catch {
     return createInitialState();
   }
@@ -173,11 +177,15 @@ export function App() {
               <span className="opacity-85">{state.activeEvent.description}</span>
             </span>
           </div>
-          {stoDiscount > 0 && (
+          {stoDiscount > 0 ? (
             <span className="rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
               Знижка СТО -{Math.round(stoDiscount * 100)}%
             </span>
-          )}
+          ) : stoDiscount < 0 ? (
+            <span className="rounded bg-rose-500/20 px-2 py-0.5 font-bold text-rose-300">
+              Націнка СТО +{Math.round(Math.abs(stoDiscount) * 100)}%
+            </span>
+          ) : null}
         </div>
 
         {/* Toast / Event Notification */}
@@ -245,6 +253,7 @@ export function App() {
             listings={state.olxListings}
             playerMoney={state.money}
             inspectCost={inspectCost}
+            originId={state.origin}
             garageFull={garageFull}
             onInspect={(id) => applyResult(inspectOlxListing(state, id))}
             onOpenBuyChat={(listing) => setBuyChatTarget(listing)}
@@ -257,6 +266,7 @@ export function App() {
             playerMoney={state.money}
             garageFull={garageFull}
             hasProCracker={hasProCracker}
+            shadowUnlocked={state.shadowUnlocked}
             onStartSteal={(listing) => {
               const res = startShadowHeist(state, listing.id);
               applyResult(res);
@@ -389,7 +399,10 @@ export function App() {
         <NegotiationModal
           mode={{
             kind: 'buy',
-            listing: buyChatTarget,
+            listing: {
+              ...buyChatTarget,
+              askingPrice: getEffectiveOlxAskingPrice(buyChatTarget, state.origin),
+            },
             onAccept: (finalPrice) => {
               const target = buyChatTarget;
               setBuyChatTarget(null);

@@ -43,11 +43,27 @@ export function getOriginConfig(originId: CareerOriginId): CareerOrigin {
   return CAREER_ORIGINS.find((o) => o.id === originId) ?? CAREER_ORIGINS[0];
 }
 
+export function getEffectiveOlxAskingPrice(
+  listing: MarketListing,
+  originId: CareerOriginId
+): number {
+  const markup = getOriginConfig(originId).olxBuyMarkup;
+  return roundPrice(listing.askingPrice * markup);
+}
+
+export function getEffectiveSellBonus(state: PlayerState): number {
+  const origin = getOriginConfig(state.origin);
+  if (origin.earlySellPenalty !== 0 && state.stats.carsSold < 3 && state.day < 5) {
+    return origin.earlySellPenalty;
+  }
+  return origin.sellPriceBonus;
+}
+
 export function getStoDiscount(state: PlayerState): number {
   const originBonus = getOriginConfig(state.origin).stoDiscountBonus;
   const perkBonus = state.perks.includes('sto_discount') ? 0.25 : 0;
   const eventBonus = state.activeEvent?.stoDiscount ?? 0;
-  return Math.min(0.65, originBonus + perkBonus + eventBonus);
+  return Math.max(-0.35, Math.min(0.65, originBonus + perkBonus + eventBonus));
 }
 
 export function getHeatMultiplier(state: PlayerState): number {
@@ -190,6 +206,7 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     policeHeat: 0,
     garageCapacity: origin.startGarageCapacity,
     origin: origin.id,
+    shadowUnlocked: !origin.startsWithShadowLocked,
     activeEvent,
     contracts,
     perks: [...origin.startPerks],
@@ -458,6 +475,14 @@ export function buyOlxCar(
 }
 
 export function startShadowHeist(state: PlayerState, listingId: string): ActionResult {
+  if (!state.shadowUnlocked) {
+    return {
+      state,
+      ok: false,
+      message: 'Тіньовий чат ще заблоковано! Продавайте авто на OLX, щоб отримати інвайт від покупця.',
+      eventType: 'warning',
+    };
+  }
   const listing = state.shadowListings.find((l) => l.id === listingId && !l.sold);
   if (!listing) {
     return { state, ok: false, message: 'Тіньова наводка вже неактуальна.', eventType: 'warning' };
@@ -847,10 +872,12 @@ export function listCarOnOlx(
     daysListed: 0,
     offers: [] as BuyerOffer[],
   };
+  const origin = getOriginConfig(state.origin);
   const immediateOffers = generateOffersForListing(car, newListing, state.reputation, {
     activeEvent: state.activeEvent,
     hasVipShowroom: state.perks.includes('vip_showroom'),
-    originSellBonus: getOriginConfig(state.origin).sellPriceBonus,
+    originSellBonus: getEffectiveSellBonus(state),
+    offerCountDelta: origin.offerCountDelta,
   });
   newListing.offers = immediateOffers;
 
@@ -1119,9 +1146,22 @@ export function completeSale(
       ? ` + Контракт (+$${contractBonusMoney.toLocaleString()})!`
       : '';
 
+  let shadowUnlocked = state.shadowUnlocked;
+  let shadowUnlockNote = '';
+  if (!shadowUnlocked && (Math.random() < 0.45 || state.stats.carsSold + 1 >= 3)) {
+    shadowUnlocked = true;
+    shadowUnlockNote = ' Покупець шепнув посилання — Тіньовий чат розблоковано!';
+    logs = appendLog(
+      logs,
+      state.day,
+      'warning',
+      'Випадковий покупець надіслав закрите запрошення у Тіньовий чат! Тепер доступні наводки на викрадення.'
+    );
+  }
+
   const msg = `Продано ${car.brand} ${car.name} за $${finalPrice.toLocaleString()} (профіт ${
     profit >= 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`
-  }).${extraWarning}${contractNote}`;
+  }).${extraWarning}${contractNote}${shadowUnlockNote}`;
 
   logs = appendLog(logs, state.day, extraWarning ? 'warning' : 'profit', msg);
 
@@ -1130,6 +1170,7 @@ export function completeSale(
     money: state.money + finalPrice + contractBonusMoney,
     reputation: nextRep,
     policeHeat: nextHeat,
+    shadowUnlocked,
     contracts: updatedContracts,
     garage: state.garage.filter((c) => c.id !== carId),
     playerListings: state.playerListings.filter((l) => l.carId !== carId),
@@ -1240,7 +1281,21 @@ export function advanceDay(state: PlayerState): ActionResult {
     logs = appendLog(logs, nextDay, 'info', dayAlert);
   }
 
-  const originSellBonus = getOriginConfig(state.origin).sellPriceBonus;
+  const origin = getOriginConfig(state.origin);
+  if (origin.dailyGarageUpkeep > 0) {
+    const upkeepPaid = Math.min(money, origin.dailyGarageUpkeep);
+    money = Math.max(0, money - origin.dailyGarageUpkeep);
+    if (upkeepPaid > 0) {
+      logs = appendLog(
+        logs,
+        nextDay,
+        'info',
+        `Оренда елітного боксу на Печерську: -$${upkeepPaid.toLocaleString()}.`
+      );
+    }
+  }
+
+  const originSellBonus = getEffectiveSellBonus({ ...state, day: nextDay });
   const hasVipShowroom = state.perks.includes('vip_showroom');
 
   playerListings = playerListings.map((listing) => {
@@ -1250,6 +1305,7 @@ export function advanceDay(state: PlayerState): ActionResult {
       activeEvent: nextEvent,
       hasVipShowroom,
       originSellBonus,
+      offerCountDelta: origin.offerCountDelta,
     });
     const activeOld = listing.offers.filter((o) => !o.resolved).slice(0, 1);
     return {
@@ -1258,6 +1314,16 @@ export function advanceDay(state: PlayerState): ActionResult {
       offers: [...activeOld, ...newOffers].slice(0, 4),
     };
   });
+
+  let shadowUnlocked = state.shadowUnlocked;
+  const hasIncomingOffer = playerListings.some((l) => l.offers.length > 0);
+  if (!shadowUnlocked && hasIncomingOffer && Math.random() < 0.35) {
+    shadowUnlocked = true;
+    const inviteMsg =
+      'Один із випадкових покупців у чаті надіслав секретний інвайт — Тіньовий чат розблоковано!';
+    dayAlert = `${dayAlert} ${inviteMsg}`;
+    logs = appendLog(logs, nextDay, 'warning', inviteMsg);
+  }
 
   const olxListings = generateOlxListings(nextDay, state.reputation, 12);
   const shadowListings = generateShadowListings(nextDay, 6, nextEvent.shadowDiscount ?? 0);
@@ -1271,6 +1337,7 @@ export function advanceDay(state: PlayerState): ActionResult {
       day: nextDay,
       money,
       policeHeat: nextHeat,
+      shadowUnlocked,
       activeEvent: nextEvent,
       garage,
       playerListings,

@@ -279,6 +279,7 @@ export function generateOffersForListing(
     activeEvent?: MarketEvent;
     hasVipShowroom?: boolean;
     originSellBonus?: number;
+    offerCountDelta?: number;
   }
 ): BuyerOffer[] {
   const fairValue = calculateMarketValue({ ...car, vinClean: true });
@@ -290,6 +291,13 @@ export function generateOffersForListing(
   const priceRatio = listing.askingPrice / Math.max(1, adjustedValue);
 
   let offerCount = listing.isTop ? randInt(2, 3) : randInt(1, 2);
+  if (options?.offerCountDelta) {
+    offerCount = Math.max(0, offerCount + options.offerCountDelta);
+    // Still give at least a 50% chance of 1 offer if reduced to 0 on a normal listing
+    if (offerCount === 0 && priceRatio <= 1.25 && Math.random() < 0.5) {
+      offerCount = 1;
+    }
+  }
   if (priceRatio > 1.38) offerCount = Math.random() < 0.4 ? 1 : 0;
 
   const repBonus = (reputation - 3.0) * 0.04;
