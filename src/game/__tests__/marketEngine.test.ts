@@ -23,7 +23,6 @@ import {
   DEALERSHIP_OPEN_COST,
   DEALERSHIP_REOPEN_FEE,
   DEALERSHIP_REVOKED_OPEN_COST,
-  DEALERSHIP_WEEKLY_RENT,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
   forgeVin,
@@ -38,7 +37,6 @@ import {
   isDealershipActive,
   listCarOnOlx,
   openDealership,
-  payDealershipDebt,
   reopenDealership,
   repairCar,
   rollbackMileage,
@@ -449,18 +447,15 @@ describe('marketEngine & replayability', () => {
     expect(state.garage[0].condition).toBe(100);
     expect(state.garage[0].vinClean).toBe(true);
 
-    // Weekly $25,000 rent: with $0 money on day 7 it pauses for debt
-    state = { ...state, money: 0, dealership: { status: 'active', daysUntilRent: 1 } };
-    const rentFailDay = advanceDay(state);
-    expect(rentFailDay.state.dealership.status).toBe('paused_debt');
-
-    const paidRes = payDealershipDebt({ ...rentFailDay.state, money: DEALERSHIP_WEEKLY_RENT });
-    expect(paidRes.ok).toBe(true);
-    expect(paidRes.state.dealership.status).toBe('active');
-    expect(paidRes.state.money).toBe(0);
+    // Weekly upkeep on day 7 takes 30% of player's budget
+    state = { ...state, money: 100000, dealership: { status: 'active', daysUntilRent: 1 } };
+    const upkeepDay = advanceDay(state);
+    expect(upkeepDay.state.dealership.status).toBe('active');
+    expect(upkeepDay.state.dealership.daysUntilRent).toBe(7);
+    expect(upkeepDay.state.money).toBe(70000);
 
     // Reaching 100% police heat closes dealership and confiscates 80% of balance
-    const hotState = { ...paidRes.state, policeHeat: 100, money: 50000 };
+    const hotState = { ...upkeepDay.state, policeHeat: 100, money: 50000 };
     const heistFail = acquireShadowCar(hotState, hotState.shadowListings[0].id, false, true);
     expect(heistFail.state.dealership.status).toBe('closed_heat');
     expect(heistFail.state.money).toBe(10000);

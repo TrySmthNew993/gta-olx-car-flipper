@@ -15,7 +15,6 @@ import { CAR_CLASS_LABELS, CAR_MODELS } from '../game/catalog';
 import {
   DEALERSHIP_OPEN_COST,
   DEALERSHIP_REOPEN_FEE,
-  DEALERSHIP_WEEKLY_RENT,
   getFactoryCarPrice,
 } from '../game/marketEngine';
 import type { CarClass, PlayerState } from '../game/types';
@@ -97,7 +96,7 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
               <ul className="mt-2.5 space-y-1.5 text-xs text-slate-200">
                 <li className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  <span>Відкриття коштує ${openCost.toLocaleString()} + ${DEALERSHIP_WEEKLY_RENT.toLocaleString()} оренди щотижня.{isRevoked ? ' (Підвищено після анулювання ліцензії!)' : ''}</span>
+                  <span>Відкриття коштує ${openCost.toLocaleString()} + 30% бюджету на обслуговування кожні 7 днів.{isRevoked ? ' (Підвищено після анулювання ліцензії!)' : ''}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -126,21 +125,20 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
   }
 
   if (dealership.status === 'paused_debt') {
-    const canPay = state.money >= DEALERSHIP_WEEKLY_RENT;
+    const upkeepCost = Math.round(state.money * 0.3);
     return (
       <div className="rounded-2xl border border-amber-500/50 bg-amber-950/30 p-5 text-center sm:p-6">
         <AlertTriangle className="mx-auto h-10 w-10 text-amber-400" />
-        <h2 className="mt-3 text-lg font-black text-white">Автосалон на паузі через борг оренди</h2>
+        <h2 className="mt-3 text-lg font-black text-white">Автосалон на паузі через обслуговування</h2>
         <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-300">
-          Не вистачило грошей на щотижневу оренду (${DEALERSHIP_WEEKLY_RENT.toLocaleString()}). Поки салон на паузі, бонуси та фабрика не працюють.
+          Потрібно сплатити 30% бюджету (${upkeepCost.toLocaleString()}) за обслуговування автосалону, щоб відновити роботу.
         </p>
         <button
           type="button"
           onClick={onPayDebt}
-          disabled={!canPay}
-          className="mt-4 min-h-[44px] rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+          className="mt-4 min-h-[44px] rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
         >
-          Оплатити оренду ${DEALERSHIP_WEEKLY_RENT.toLocaleString()}
+          Оплатити обслуговування ${upkeepCost.toLocaleString()}
         </button>
       </div>
     );
@@ -196,7 +194,7 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-400">
-                Наступна оренда ${DEALERSHIP_WEEKLY_RENT.toLocaleString()} через{' '}
+                Обслуговування (30% бюджету) через{' '}
                 <span className="font-mono font-bold text-amber-300">{dealership.daysUntilRent} дн.</span>
                 {' '}• -20% OLX • +20% офери • +20% ціни тіньового ринку
               </p>

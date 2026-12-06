@@ -44,7 +44,7 @@ export const REPAINT_COST = 400;
 export const SECOND_LIFE_COST = 1500;
 export const DEALERSHIP_OPEN_COST = 100000;
 export const DEALERSHIP_REVOKED_OPEN_COST = 250000;
-export const DEALERSHIP_WEEKLY_RENT = 25000;
+export const DEALERSHIP_WEEKLY_UPKEEP_RATE = 0.3;
 export const DEALERSHIP_REOPEN_FEE = 25000;
 export const DEALERSHIP_HEAT_CONFISCATION_RATE = 0.8;
 
@@ -1441,22 +1441,15 @@ export function advanceDay(state: PlayerState): ActionResult {
     } else {
       const nextDaysUntilRent = dealership.daysUntilRent - 1;
       if (nextDaysUntilRent <= 0) {
-        if (money >= DEALERSHIP_WEEKLY_RENT) {
-          money -= DEALERSHIP_WEEKLY_RENT;
-          dealership = { ...dealership, daysUntilRent: 7 };
-          logs = appendLog(
-            logs,
-            nextDay,
-            'info',
-            `Щотижнева оренда автосалону: -$${DEALERSHIP_WEEKLY_RENT.toLocaleString()}.`
-          );
-        } else {
-          dealership = { ...dealership, status: 'paused_debt', daysUntilRent: 7 };
-          const debtMsg = `Не вистачає $${DEALERSHIP_WEEKLY_RENT.toLocaleString()} на щотижневу оренду — автосалон на паузі!`;
-          dayAlert = `${dayAlert} ${debtMsg}`;
-          eventType = 'warning';
-          logs = appendLog(logs, nextDay, 'warning', debtMsg);
-        }
+        const upkeep = Math.round(money * DEALERSHIP_WEEKLY_UPKEEP_RATE);
+        money = Math.max(0, money - upkeep);
+        dealership = { ...dealership, daysUntilRent: 7 };
+        logs = appendLog(
+          logs,
+          nextDay,
+          'info',
+          `Обслуговування автосалону (30% бюджету): -$${upkeep.toLocaleString()}.`
+        );
       } else {
         dealership = { ...dealership, daysUntilRent: nextDaysUntilRent };
       }
@@ -1648,24 +1641,17 @@ export function openDealership(state: PlayerState): ActionResult {
 
 export function payDealershipDebt(state: PlayerState): ActionResult {
   if (state.dealership?.status !== 'paused_debt') {
-    return { state, ok: false, message: 'Боргу за оренду автосалону немає.', eventType: 'info' };
+    return { state, ok: false, message: 'Боргу за обслуговування автосалону немає.', eventType: 'info' };
   }
-  if (state.money < DEALERSHIP_WEEKLY_RENT) {
-    return {
-      state,
-      ok: false,
-      message: `Потрібно $${DEALERSHIP_WEEKLY_RENT.toLocaleString()} для оплати оренди.`,
-      eventType: 'warning',
-    };
-  }
-  const msg = `Щотижневу оренду автосалону ($${DEALERSHIP_WEEKLY_RENT.toLocaleString()}) сплачено — салон знову працює!`;
+  const upkeep = Math.round(state.money * DEALERSHIP_WEEKLY_UPKEEP_RATE);
+  const msg = `Обслуговування автосалону (-$${upkeep.toLocaleString()}, 30% бюджету) сплачено — салон знову працює!`;
   return {
     ok: true,
     message: msg,
     eventType: 'profit',
     state: {
       ...state,
-      money: state.money - DEALERSHIP_WEEKLY_RENT,
+      money: Math.max(0, state.money - upkeep),
       dealership: { ...state.dealership, status: 'active', daysUntilRent: 7 },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
