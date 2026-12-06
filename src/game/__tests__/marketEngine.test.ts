@@ -19,9 +19,9 @@ import {
   completeSale,
   consumeSecondLife,
   createInitialState,
+  DEALERSHIP_DAILY_RENT,
   DEALERSHIP_OPEN_COST,
   DEALERSHIP_REOPEN_FEE,
-  DEALERSHIP_WEEKLY_RENT,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
   forgeVin,
@@ -76,12 +76,13 @@ function makeSampleCar(overrides: Partial<CarInstance> = {}): CarInstance {
 }
 
 describe('catalog', () => {
-  it('contains 46 real cars including 11 luxury and 8 supercars with local photos on disk', () => {
-    expect(CAR_MODELS).toHaveLength(46);
-    expect(CAR_MODELS.filter((m) => m.carClass === 'luxury')).toHaveLength(11);
+  it('contains 63 real cars including 18 luxury and 18 supercars/hypercars with local photos on disk', () => {
+    expect(CAR_MODELS).toHaveLength(63);
+    expect(CAR_MODELS.filter((m) => m.carClass === 'luxury')).toHaveLength(18);
     expect(CAR_MODELS.filter((m) => m.carClass === 'sedan')).toHaveLength(8);
     expect(CAR_MODELS.filter((m) => m.carClass === 'suv')).toHaveLength(8);
-    expect(CAR_MODELS.filter((m) => m.carClass === 'supercar')).toHaveLength(8);
+    expect(CAR_MODELS.filter((m) => m.carClass === 'supercar')).toHaveLength(18);
+    expect(Math.max(...CAR_MODELS.map((m) => m.basePrice))).toBe(4500000);
 
     const brands = new Set(CAR_MODELS.map((m) => m.brand));
     expect(brands.has('Rolls-Royce')).toBe(true);
@@ -446,12 +447,12 @@ describe('marketEngine & replayability', () => {
     expect(state.garage[0].condition).toBe(100);
     expect(state.garage[0].vinClean).toBe(true);
 
-    // Advance 7 days to trigger $7,000 weekly rent; with $0 money it pauses for debt
-    state = { ...state, money: 0, dealership: { status: 'active', daysUntilRent: 1 } };
+    // Daily $25,000 rent: with $0 money it pauses for debt
+    state = { ...state, money: 0 };
     const rentFailDay = advanceDay(state);
     expect(rentFailDay.state.dealership.status).toBe('paused_debt');
 
-    const paidRes = payDealershipDebt({ ...rentFailDay.state, money: DEALERSHIP_WEEKLY_RENT });
+    const paidRes = payDealershipDebt({ ...rentFailDay.state, money: DEALERSHIP_DAILY_RENT });
     expect(paidRes.ok).toBe(true);
     expect(paidRes.state.dealership.status).toBe('active');
     expect(paidRes.state.money).toBe(0);
