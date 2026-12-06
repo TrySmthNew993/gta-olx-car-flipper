@@ -457,38 +457,10 @@ export function buyOlxCar(
   };
 }
 
-export function acquireShadowCar(
-  state: PlayerState,
-  listingId: string,
-  success: boolean
-): ActionResult {
+export function startShadowHeist(state: PlayerState, listingId: string): ActionResult {
   const listing = state.shadowListings.find((l) => l.id === listingId && !l.sold);
   if (!listing) {
     return { state, ok: false, message: 'Тіньова наводка вже неактуальна.', eventType: 'warning' };
-  }
-
-  const plan = getHeistPlan(listing.car, state.perks.includes('pro_cracker'));
-  const heatMult = getHeatMultiplier(state);
-
-  if (!success) {
-    const heatGain = Math.max(5, Math.round(plan.heatOnFail * heatMult));
-    const nextHeat = Math.min(100, state.policeHeat + heatGain);
-    const msg = `Захист (${plan.label}) спрацював! Довелось тікати без ${listing.car.brand} ${listing.car.name} (+${heatGain}% розшуку).`;
-    return {
-      ok: false,
-      message: msg,
-      eventType: 'danger',
-      state: {
-        ...state,
-        policeHeat: nextHeat,
-        shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
-        stats: {
-          ...state.stats,
-          heistsFailed: state.stats.heistsFailed + 1,
-        },
-        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
-      },
-    };
   }
 
   if (state.garage.length >= state.garageCapacity) {
@@ -509,6 +481,77 @@ export function acquireShadowCar(
     };
   }
 
+  const msg = `Оплачено $${listing.askingPrice.toLocaleString()} за наводку на ${listing.car.brand} ${listing.car.name}. Почато злом!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      money: state.money - listing.askingPrice,
+      shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
+    },
+  };
+}
+
+export function acquireShadowCar(
+  state: PlayerState,
+  listingId: string,
+  success: boolean,
+  alreadyPaid = false
+): ActionResult {
+  const listing = state.shadowListings.find((l) =>
+    alreadyPaid ? l.id === listingId : l.id === listingId && !l.sold
+  );
+  if (!listing) {
+    return { state, ok: false, message: 'Тіньова наводка вже неактуальна.', eventType: 'warning' };
+  }
+
+  const plan = getHeistPlan(listing.car, state.perks.includes('pro_cracker'));
+  const heatMult = getHeatMultiplier(state);
+
+  if (!success) {
+    const heatGain = Math.max(5, Math.round(plan.heatOnFail * heatMult));
+    const nextHeat = Math.min(100, state.policeHeat + heatGain);
+    const lostMoney = alreadyPaid ? 0 : Math.min(state.money, listing.askingPrice);
+    const msg = `Захист (${plan.label}) спрацював! Гроші за наводку ($${listing.askingPrice.toLocaleString()}) втрачено, машину не вдалось викрасти (+${heatGain}% розшуку).`;
+    return {
+      ok: false,
+      message: msg,
+      eventType: 'danger',
+      state: {
+        ...state,
+        money: state.money - lostMoney,
+        policeHeat: nextHeat,
+        shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
+        stats: {
+          ...state.stats,
+          heistsFailed: state.stats.heistsFailed + 1,
+        },
+        historyLog: appendLog(state.historyLog, state.day, 'danger', msg),
+      },
+    };
+  }
+
+  if (state.garage.length >= state.garageCapacity) {
+    return {
+      state,
+      ok: false,
+      message: 'Гараж переповнений! Звільніть місце перед перегоном.',
+      eventType: 'warning',
+    };
+  }
+
+  if (!alreadyPaid && state.money < listing.askingPrice) {
+    return {
+      state,
+      ok: false,
+      message: `Не вистачає $${listing.askingPrice.toLocaleString()} на наводку та спорядження.`,
+      eventType: 'warning',
+    };
+  }
+
   const heatGain = Math.max(4, Math.round(plan.heatOnSuccess * heatMult));
   const nextHeat = Math.min(100, state.policeHeat + heatGain);
   const stolenCar: CarInstance = {
@@ -520,7 +563,7 @@ export function acquireShadowCar(
 
   const nextStateBase: PlayerState = {
     ...state,
-    money: state.money - listing.askingPrice,
+    money: alreadyPaid ? state.money : state.money - listing.askingPrice,
     policeHeat: nextHeat,
     garage: [...state.garage, stolenCar],
     shadowListings: state.shadowListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),

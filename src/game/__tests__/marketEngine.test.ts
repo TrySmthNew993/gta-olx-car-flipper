@@ -23,6 +23,7 @@ import {
   listCarOnOlx,
   repairCar,
   rollbackMileage,
+  startShadowHeist,
   washCar,
 } from '../marketEngine';
 import type { CarInstance } from '../types';
@@ -303,15 +304,34 @@ describe('marketEngine & replayability', () => {
     expect(saleRes.state.stats.carsSold).toBe(1);
   });
 
-  it('tracks heist heat scaled by car price and triggers advanceDay events', () => {
+  it('deducts shadow tip upfront and keeps money spent on failure', () => {
     let state = { ...createInitialState('honest'), money: 50000 };
-    const shadowTarget = state.shadowListings[0];
-    const stealRes = acquireShadowCar(state, shadowTarget.id, true);
+    const shadowTarget1 = state.shadowListings[0];
+    const startRes1 = startShadowHeist(state, shadowTarget1.id);
+    expect(startRes1.ok).toBe(true);
+    expect(startRes1.state.money).toBe(50000 - shadowTarget1.askingPrice);
+    state = startRes1.state;
+
+    const stealRes = acquireShadowCar(state, shadowTarget1.id, true, true);
     expect(stealRes.ok).toBe(true);
+    expect(stealRes.state.money).toBe(50000 - shadowTarget1.askingPrice);
     state = stealRes.state;
     expect(state.stats.heistsWon).toBe(1);
+    expect(state.garage).toHaveLength(1);
 
-    const dayRes = advanceDay(state);
+    // Failed heist keeps money spent and gives no car
+    const shadowTarget2 = state.shadowListings[1];
+    const moneyBeforeFail = state.money;
+    const startRes2 = startShadowHeist(state, shadowTarget2.id);
+    expect(startRes2.ok).toBe(true);
+    expect(startRes2.state.money).toBe(moneyBeforeFail - shadowTarget2.askingPrice);
+    const failRes = acquireShadowCar(startRes2.state, shadowTarget2.id, false, true);
+    expect(failRes.ok).toBe(false);
+    expect(failRes.state.money).toBe(moneyBeforeFail - shadowTarget2.askingPrice);
+    expect(failRes.state.garage).toHaveLength(1);
+    expect(failRes.state.stats.heistsFailed).toBe(1);
+
+    const dayRes = advanceDay(failRes.state);
     expect(dayRes.state.day).toBe(2);
     expect(dayRes.state.activeEvent).toBeDefined();
   });

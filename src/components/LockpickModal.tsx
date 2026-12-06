@@ -782,7 +782,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
-              Успіх: +{plan.heatOnSuccess}% розшуку • Провал: +{plan.heatOnFail}% розшуку.
+              Гроші за наводку вже знято. Успіх: +{plan.heatOnSuccess}% • Провал: +{plan.heatOnFail}% розшуку.
             </span>
           </div>
           {!failed && (

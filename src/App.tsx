@@ -33,6 +33,7 @@ import {
   repaintCar,
   repairCar,
   rollbackMileage,
+  startShadowHeist,
   STORAGE_KEY,
   tuneCar,
   unlistCarFromOlx,
@@ -256,7 +257,11 @@ export function App() {
             playerMoney={state.money}
             garageFull={garageFull}
             hasProCracker={hasProCracker}
-            onStartSteal={(listing) => setLockpickTarget(listing)}
+            onStartSteal={(listing) => {
+              const res = startShadowHeist(state, listing.id);
+              applyResult(res);
+              if (res.ok) setLockpickTarget(listing);
+            }}
           />
         )}
 
@@ -356,11 +361,17 @@ export function App() {
         <LockpickModal
           listing={lockpickTarget}
           hasProCracker={hasProCracker}
-          onCancel={() => setLockpickTarget(null)}
+          onCancel={() => {
+            setLockpickTarget(null);
+            setToast({
+              text: 'Злом перервано. Оплата за наводку не повертається.',
+              type: 'warning',
+            });
+          }}
           onComplete={(success) => {
             const target = lockpickTarget;
             setLockpickTarget(null);
-            const res = acquireShadowCar(state, target.id, success);
+            const res = acquireShadowCar(state, target.id, success, true);
             applyResult(res);
             if (res.ok) setActiveTab('garage');
           }}
