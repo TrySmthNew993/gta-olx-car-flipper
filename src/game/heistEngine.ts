@@ -1,7 +1,7 @@
 import { calculateMarketValue } from './carGenerator';
 import type {
+  AlarmChannel,
   AlarmPuzzle,
-  AlarmWire,
   CarInstance,
   EcuPuzzle,
   HeistPlan,
@@ -79,30 +79,33 @@ export function generateKeySequence(length: number): number[] {
   return seq;
 }
 
-const WIRE_POOL: AlarmWire[] = [
-  { id: 'red', colorName: 'Червоний', colorHex: '#ef4444', label: 'Живлення сирени (+12V)' },
-  { id: 'blue', colorName: 'Синій', colorHex: '#3b82f6', label: 'CAN-шина (шина даних)' },
-  { id: 'yellow', colorName: 'Жовтий', colorHex: '#eab308', label: 'Іммобілайзер' },
-  { id: 'green', colorName: 'Зелений', colorHex: '#22c55e', label: 'Датчик удару' },
-  { id: 'purple', colorName: 'Фіолетовий', colorHex: '#a855f7', label: 'Реле стартера' },
-  { id: 'white', colorName: 'Білий', colorHex: '#e2e8f0', label: 'Блок GSM-оповіщення' },
+const ALARM_CHANNEL_POOL: Array<{ id: string; colorHex: string; label: string }> = [
+  { id: 'siren', colorHex: '#ef4444', label: 'Живлення сирени (+12V)' },
+  { id: 'can', colorHex: '#3b82f6', label: 'CAN-шина (шина даних)' },
+  { id: 'immo', colorHex: '#eab308', label: 'Іммобілайзер' },
+  { id: 'shock', colorHex: '#22c55e', label: 'Датчик удару та нахилу' },
+  { id: 'gsm', colorHex: '#a855f7', label: 'Блок GSM-оповіщення' },
 ];
 
 export function generateAlarmPuzzle(difficulty: number): AlarmPuzzle {
-  const wireCount = difficulty >= 3.2 ? 6 : 5;
-  const cutCount = difficulty >= 3.2 ? 4 : 3;
+  const channelCount = difficulty >= 3.2 ? 5 : 4;
+  const selected = [...ALARM_CHANNEL_POOL].sort(() => Math.random() - 0.5).slice(0, channelCount);
 
-  const shuffled = [...WIRE_POOL].slice(0, wireCount).sort(() => Math.random() - 0.5);
-  const targets = shuffled.slice(0, cutCount);
-  const decoy = shuffled[cutCount];
-
-  const orderNames = targets.map((w) => `«${w.colorName}»`).join(' → ');
-  const clue = `Схема блоку: переріжте у точному порядку ${orderNames}. Не чіпайте «${decoy.colorName}» — це миттєва сирена!`;
+  const channels: AlarmChannel[] = selected.map((ch) => {
+    const targetMode: 'bypass' | 'off' = Math.random() < 0.5 ? 'bypass' : 'off';
+    const initialMode = targetMode === 'off' ? 'armed' : Math.random() < 0.65 ? 'armed' : 'off';
+    return {
+      id: ch.id,
+      label: ch.label,
+      colorHex: ch.colorHex,
+      targetMode,
+      initialMode,
+    };
+  });
 
   return {
-    wires: shuffled,
-    clue,
-    requiredOrder: targets.map((w) => w.id),
+    channels,
+    clue: 'Перемкніть кожен тумблер на щитку у вказаний режим (ОБХІД або ВИМК) та підтвердіть знешкодження.',
   };
 }
 

@@ -199,17 +199,19 @@ export interface HeistPlan {
   heatOnFail: number;
 }
 
-export interface AlarmWire {
+export type AlarmSwitchMode = 'armed' | 'bypass' | 'off';
+
+export interface AlarmChannel {
   id: string;
-  colorName: string;
-  colorHex: string;
   label: string;
+  colorHex: string;
+  targetMode: 'bypass' | 'off';
+  initialMode: AlarmSwitchMode;
 }
 
 export interface AlarmPuzzle {
-  wires: AlarmWire[];
+  channels: AlarmChannel[];
   clue: string;
-  requiredOrder: string[]; // wire ids to cut in order
 }
 
 export interface EcuPuzzle {
@@ -242,6 +244,7 @@ export interface PlayerState {
   activeEvent: MarketEvent;
   contracts: Contract[];
   perks: PerkId[];
+  secondLifeCharges: number;
   achievements: string[];
   garage: CarInstance[];
   playerListings: PlayerListing[];

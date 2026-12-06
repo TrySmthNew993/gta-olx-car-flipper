@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Crown,
   Eye,
+  Heart,
   History,
   KeyRound,
   MessageSquare,
@@ -19,17 +20,22 @@ import {
   getCareerRank,
   PERK_DEFINITIONS,
 } from '../game/catalog';
-import { getNetWorth, getOriginConfig } from '../game/marketEngine';
+import { getNetWorth, getOriginConfig, SECOND_LIFE_COST } from '../game/marketEngine';
 import type { PerkId, PlayerState } from '../game/types';
 
 interface BusinessHubViewProps {
   state: PlayerState;
   onBuyPerk: (perkId: PerkId) => void;
+  onBuySecondLife: () => void;
 }
 
 type HubSubTab = 'contracts' | 'perks' | 'achievements' | 'log';
 
-export const BusinessHubView: React.FC<BusinessHubViewProps> = ({ state, onBuyPerk }) => {
+export const BusinessHubView: React.FC<BusinessHubViewProps> = ({
+  state,
+  onBuyPerk,
+  onBuySecondLife,
+}) => {
   const [subTab, setSubTab] = useState<HubSubTab>('contracts');
 
   const netWorth = getNetWorth(state);
@@ -169,8 +175,36 @@ export const BusinessHubView: React.FC<BusinessHubViewProps> = ({ state, onBuyPe
 
       {/* PERKS */}
       {subTab === 'perks' && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {PERK_DEFINITIONS.map((perk) => {
+        <div className="space-y-4">
+          {/* Consumable Second Life Card */}
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-rose-500/40 bg-gradient-to-br from-rose-950/40 via-slate-900 to-slate-900 p-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-rose-500/20 p-2.5 text-rose-400">
+                <Heart className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold text-white">Друге Життя (1 заряд / машина)</h3>
+                  <span className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-200">
+                    В запасі: {state.secondLifeCharges} шт.
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-300">
+                  При помилці під час злому авто дає другий шанс (перезапускає етап і рятує від провалу). Купується по одній штуці на машину.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={onBuySecondLife}
+              disabled={state.money < SECOND_LIFE_COST}
+              className="min-h-[42px] shrink-0 rounded-xl bg-rose-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Купити 1 шт. за ${SECOND_LIFE_COST.toLocaleString()}
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {PERK_DEFINITIONS.map((perk) => {
             const owned = state.perks.includes(perk.id);
             const canAfford = state.money >= perk.cost;
             return (
@@ -208,6 +242,7 @@ export const BusinessHubView: React.FC<BusinessHubViewProps> = ({ state, onBuyPe
               </div>
             );
           })}
+          </div>
         </div>
       )}
 

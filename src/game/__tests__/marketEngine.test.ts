@@ -6,14 +6,16 @@ import {
   generateOlxListings,
   generateShadowListings,
 } from '../carGenerator';
-import { CAR_MODELS } from '../catalog';
+import { CAR_MODELS, MARKET_EVENTS } from '../catalog';
 import { generateAlarmPuzzle, generateEcuPuzzle, getHeistPlan } from '../heistEngine';
 import {
   acquireShadowCar,
   advanceDay,
   buyOlxCar,
   buyPerk,
+  buySecondLife,
   completeSale,
+  consumeSecondLife,
   createInitialState,
   evaluateBuyNegotiation,
   evaluateSellNegotiation,
@@ -154,8 +156,8 @@ describe('heistEngine', () => {
 
   it('generates valid alarm and ECU puzzles matching high difficulty', () => {
     const alarm = generateAlarmPuzzle(3.7);
-    expect(alarm.wires).toHaveLength(6);
-    expect(alarm.requiredOrder).toHaveLength(4);
+    expect(alarm.channels).toHaveLength(5);
+    expect(alarm.channels.every((ch) => ch.initialMode !== ch.targetMode)).toBe(true);
     expect(alarm.clue.length).toBeGreaterThan(10);
 
     const ecu = generateEcuPuzzle(3.7);
@@ -206,7 +208,7 @@ describe('marketEngine & replayability', () => {
     const pechersk = createInitialState('pechersk');
     expect(pechersk.garageCapacity).toBe(4);
     expect(pechersk.money).toBe(16000);
-    expect(getStoDiscount(pechersk)).toBeLessThan(0);
+    expect(getStoDiscount({ ...pechersk, activeEvent: MARKET_EVENTS[0] })).toBeLessThan(0);
     const day2Pechersk = advanceDay(pechersk).state;
     expect(day2Pechersk.money).toBe(16000 - 350);
 
@@ -354,5 +356,30 @@ describe('marketEngine & replayability', () => {
     const dayRes = advanceDay(failRes.state);
     expect(dayRes.state.day).toBe(2);
     expect(dayRes.state.activeEvent).toBeDefined();
+  });
+
+  it('allows buying and consuming Second Life charges one at a time', () => {
+    let state = createInitialState('pechersk');
+    expect(state.secondLifeCharges).toBe(0);
+
+    const buy1 = buySecondLife(state);
+    expect(buy1.ok).toBe(true);
+    expect(buy1.state.secondLifeCharges).toBe(1);
+
+    const buy2 = buySecondLife(buy1.state);
+    expect(buy2.ok).toBe(true);
+    expect(buy2.state.secondLifeCharges).toBe(2);
+
+    const used1 = consumeSecondLife(buy2.state);
+    expect(used1.ok).toBe(true);
+    expect(used1.state.secondLifeCharges).toBe(1);
+
+    const used2 = consumeSecondLife(used1.state);
+    expect(used2.ok).toBe(true);
+    expect(used2.state.secondLifeCharges).toBe(0);
+
+    const empty = consumeSecondLife(used2.state);
+    expect(empty.ok).toBe(false);
+    expect(empty.state.secondLifeCharges).toBe(0);
   });
 });

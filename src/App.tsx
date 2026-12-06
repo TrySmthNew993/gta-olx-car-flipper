@@ -22,7 +22,9 @@ import {
   bribePolice,
   buyOlxCar,
   buyPerk,
+  buySecondLife,
   completeSale,
+  consumeSecondLife,
   createInitialState,
   forgeVin,
   getEffectiveInspectCost,
@@ -67,6 +69,7 @@ function loadSavedState(): PlayerState {
     return {
       ...parsed,
       shadowUnlocked: parsed.shadowUnlocked ?? true,
+      secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
   } catch {
     return createInitialState();
@@ -311,6 +314,7 @@ export function App() {
           <BusinessHubView
             state={state}
             onBuyPerk={(perkId) => applyResult(buyPerk(state, perkId))}
+            onBuySecondLife={() => applyResult(buySecondLife(state))}
           />
         )}
       </main>
@@ -372,6 +376,10 @@ export function App() {
           listing={lockpickTarget}
           playerMoney={state.money}
           hasProCracker={hasProCracker}
+          secondLifeCharges={state.secondLifeCharges}
+          onConsumeSecondLife={() => {
+            setState((prev) => consumeSecondLife(prev).state);
+          }}
           onCancel={() => {
             setLockpickTarget(null);
             setToast({

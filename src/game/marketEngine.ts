@@ -38,6 +38,7 @@ export const WASH_COST = 120;
 export const ROLLBACK_COST = 250;
 export const TOP_LISTING_COST = 300;
 export const REPAINT_COST = 400;
+export const SECOND_LIFE_COST = 1500;
 
 export function getOriginConfig(originId: CareerOriginId): CareerOrigin {
   return CAREER_ORIGINS.find((o) => o.id === originId) ?? CAREER_ORIGINS[0];
@@ -210,6 +211,7 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     activeEvent,
     contracts,
     perks: [...origin.startPerks],
+    secondLifeCharges: 0,
     achievements: [],
     garage: [],
     playerListings: [],
@@ -843,6 +845,55 @@ export function buyPerk(state: PlayerState, perkId: PerkId): ActionResult {
       money: state.money - perk.cost,
       perks: [...state.perks, perkId],
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function buySecondLife(state: PlayerState): ActionResult {
+  if (state.money < SECOND_LIFE_COST) {
+    return {
+      state,
+      ok: false,
+      message: `Для купівлі «Друге Життя» потрібно $${SECOND_LIFE_COST.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+
+  const nextCharges = state.secondLifeCharges + 1;
+  const msg = `Придбано заряд «Друге Життя» (-$${SECOND_LIFE_COST.toLocaleString()}). У запасі: ${nextCharges} шт.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - SECOND_LIFE_COST,
+      secondLifeCharges: nextCharges,
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
+export function consumeSecondLife(state: PlayerState): ActionResult {
+  if (state.secondLifeCharges <= 0) {
+    return {
+      state,
+      ok: false,
+      message: 'Немає зарядів «Друге Життя».',
+      eventType: 'warning',
+    };
+  }
+
+  const nextCharges = state.secondLifeCharges - 1;
+  const msg = `Спрацювало «Друге Життя» — другий шанс на злом! Залишилось: ${nextCharges} шт.`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'info',
+    state: {
+      ...state,
+      secondLifeCharges: nextCharges,
+      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
     },
   };
 }
