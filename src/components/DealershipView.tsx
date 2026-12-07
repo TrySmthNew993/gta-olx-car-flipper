@@ -15,6 +15,8 @@ import { CAR_CLASS_LABELS, CAR_MODELS } from '../game/catalog';
 import {
   DEALERSHIP_OPEN_COST,
   DEALERSHIP_REOPEN_FEE,
+  getDealershipLevelInfo,
+  getDealershipUpgradeCost,
   getFactoryCarPrice,
 } from '../game/marketEngine';
 import type { CarClass, PlayerState } from '../game/types';
@@ -24,6 +26,7 @@ interface DealershipViewProps {
   onOpenDealership: () => void;
   onPayDebt: () => void;
   onReopenDealership: () => void;
+  onUpgradeDealership: () => void;
   onBuyFactoryCar: (modelId: string) => void;
 }
 
@@ -32,6 +35,7 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
   onOpenDealership,
   onPayDebt,
   onReopenDealership,
+  onUpgradeDealership,
   onBuyFactoryCar,
 }) => {
   const [search, setSearch] = useState('');
@@ -175,6 +179,10 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
     return `${m.brand} ${m.name}`.toLowerCase().includes(q);
   });
 
+  const levelInfo = getDealershipLevelInfo(dealership.level ?? 1);
+  const upgradeCost = getDealershipUpgradeCost(dealership.level ?? 1);
+  const nextLevelInfo = upgradeCost !== null ? getDealershipLevelInfo((dealership.level ?? 1) + 1) : null;
+
   return (
     <div className="space-y-4">
       {/* Active Dealership Banner */}
@@ -187,25 +195,41 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-black text-white sm:text-lg">
-                  Автосалон • Нові авто з фабрики
+                  Автосалон • {levelInfo.title}
                 </h2>
                 <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                  Активний
+                  Рівень {levelInfo.level}/4
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-400">
-                Обслуговування (30% бюджету) через{' '}
+                Доступні авто до{' '}
+                <span className="font-mono font-bold text-emerald-300">
+                  ${levelInfo.maxBasePrice.toLocaleString()}
+                </span>
+                {' '}• Обслуговування (30% бюджету) через{' '}
                 <span className="font-mono font-bold text-amber-300">{dealership.daysUntilRent} дн.</span>
-                {' '}• -20% OLX • +20% офери • +20% ціни тіньового ринку
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs">
-            <Sparkles className="h-4 w-4 text-amber-400" />
-            <span className="text-slate-300">
-              Гараж: <span className="font-mono font-bold text-white">{state.garage.length}/{state.garageCapacity}</span>
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {upgradeCost !== null && nextLevelInfo && (
+              <button
+                type="button"
+                disabled={state.money < upgradeCost}
+                onClick={onUpgradeDealership}
+                className="min-h-[38px] rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-black text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Рівень {nextLevelInfo.level} (до ${nextLevelInfo.maxBasePrice.toLocaleString()}) — $
+                {upgradeCost.toLocaleString()}
+              </button>
+            )}
+            <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs">
+              <Sparkles className="h-4 w-4 text-amber-400" />
+              <span className="text-slate-300">
+                Гараж: <span className="font-mono font-bold text-white">{state.garage.length}/{state.garageCapacity}</span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -249,11 +273,16 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filteredModels.map((model) => {
           const price = getFactoryCarPrice(model);
-          const canBuy = !garageFull && state.money >= price;
+          const lockedByLevel = model.basePrice > levelInfo.maxBasePrice;
+          const canBuy = !lockedByLevel && !garageFull && state.money >= price;
           return (
             <div
               key={model.id}
-              className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 transition hover:border-amber-500/40"
+              className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-slate-900 transition ${
+                lockedByLevel
+                  ? 'border-slate-800/70 opacity-60'
+                  : 'border-slate-800 hover:border-amber-500/40'
+              }`}
             >
               <div>
                 <div className="relative h-40 w-full overflow-hidden bg-slate-950">
@@ -288,7 +317,9 @@ export const DealershipView: React.FC<DealershipViewProps> = ({
                   onClick={() => onBuyFactoryCar(model.id)}
                   className="min-h-[42px] w-full rounded-xl bg-amber-500 py-2 text-xs font-black text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {garageFull
+                  {lockedByLevel
+                    ? `Потрібен вищий рівень салону`
+                    : garageFull
                     ? 'Гараж переповнений'
                     : `Замовити за $${price.toLocaleString()}`}
                 </button>

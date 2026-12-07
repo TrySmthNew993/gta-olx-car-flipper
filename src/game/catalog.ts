@@ -692,6 +692,36 @@ export const CAREER_ORIGINS: CareerOrigin[] = [
     pros: ['Після 3 продажів (або з 5 дня) бонус +8% до угод'],
     cons: ['Старт лише $3,300', 'На початку покупці занижують ціну на 15%'],
   },
+  {
+    id: 'dealer_heir',
+    title: 'Власник Автосалону',
+    subtitle: 'Старт $12,000 • Автосалон 1 ур. з 1-го дня',
+    badge: 'ПРЕСТИЖ',
+    description:
+      'Ексклюзивний старт після Престижу: ви одразу володієте власним автосалоном 1-го рівня без стартових $100,000.',
+    startMoney: 12000,
+    startReputation: 3.5,
+    startGarageCapacity: 4,
+    startPerks: [],
+    stoDiscountBonus: 0.1,
+    heatMultiplier: 1.0,
+    sellPriceBonus: 0.05,
+    olxBuyMarkup: 1.0,
+    offerCountDelta: 0,
+    dailyGarageUpkeep: 0,
+    startsWithShadowLocked: false,
+    startsWithDealership: true,
+    requiresPrestige: true,
+    earlySellPenalty: 0,
+    pros: [
+      'Автосалон 1-го рівня відкритий з першого дня ($0 замість $100k)',
+      '-10% знижка на СТО та +5% до пропозицій на OLX',
+    ],
+    cons: [
+      'Обслуговування автосалону (30% бюджету кожні 7 днів) з 1-го тижня',
+      'Вищі ціни та ризик поліції на чорному ринку (+20%)',
+    ],
+  },
 ];
 
 export const MARKET_EVENTS: MarketEvent[] = [

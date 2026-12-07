@@ -4,11 +4,19 @@ import { CAREER_ORIGINS } from '../game/catalog';
 import type { CareerOriginId } from '../game/types';
 
 interface OriginSelectModalProps {
+  prestigeUnlocked?: boolean;
   onSelect: (originId: CareerOriginId) => void;
   onClose: () => void;
 }
 
-export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({ onSelect, onClose }) => {
+export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({
+  prestigeUnlocked = false,
+  onSelect,
+  onClose,
+}) => {
+  const visibleOrigins = CAREER_ORIGINS.filter(
+    (origin) => !origin.requiresPrestige || prestigeUnlocked
+  );
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/85 p-0 backdrop-blur-sm sm:items-center sm:p-4">
       <div className="safe-bottom max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:rounded-2xl sm:p-6">
@@ -33,7 +41,7 @@ export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({ onSelect, 
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          {CAREER_ORIGINS.map((origin) => (
+          {visibleOrigins.map((origin) => (
             <button
               key={origin.id}
               onClick={() => onSelect(origin.id)}

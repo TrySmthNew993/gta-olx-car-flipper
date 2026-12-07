@@ -55,6 +55,25 @@ export function isDealershipActive(state: PlayerState): boolean {
   return state.dealership?.status === 'active';
 }
 
+export const DEALERSHIP_LEVEL_INFO: Record<
+  number,
+  { level: number; title: string; maxBasePrice: number; upgradeCost: number | null }
+> = {
+  1: { level: 1, title: 'Базовий дилер', maxBasePrice: 45000, upgradeCost: 120000 },
+  2: { level: 2, title: 'Преміум-центр', maxBasePrice: 180000, upgradeCost: 450000 },
+  3: { level: 3, title: 'Елітний бутік', maxBasePrice: 1500000, upgradeCost: 1200000 },
+  4: { level: 4, title: 'Гіперкар-монополіст', maxBasePrice: 10000000, upgradeCost: null },
+};
+
+export function getDealershipLevelInfo(level: number) {
+  const clamped = Math.max(1, Math.min(4, level || 1));
+  return DEALERSHIP_LEVEL_INFO[clamped];
+}
+
+export function getDealershipUpgradeCost(currentLevel: number): number | null {
+  return getDealershipLevelInfo(currentLevel).upgradeCost;
+}
+
 function applyDealershipHeatClosure(
   dealership: DealershipState,
   money: number,
@@ -264,7 +283,8 @@ export function createInitialState(
     prestigeLevel,
     bribedToday: false,
     dealership: {
-      status: 'locked',
+      status: origin.startsWithDealership ? 'active' : 'locked',
+      level: 1,
       daysUntilRent: 7,
       openCost: DEALERSHIP_OPEN_COST,
     },
@@ -1655,7 +1675,12 @@ export function openDealership(state: PlayerState): ActionResult {
     state: {
       ...state,
       money: state.money - openCost,
-      dealership: { status: 'active', daysUntilRent: 7, openCost },
+      dealership: {
+        status: 'active',
+        level: state.dealership?.level ?? 1,
+        daysUntilRent: 7,
+        openCost,
+      },
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
   };
@@ -1714,6 +1739,39 @@ export function reopenDealership(state: PlayerState): ActionResult {
   };
 }
 
+export function upgradeDealership(state: PlayerState): ActionResult {
+  if (!isDealershipActive(state)) {
+    return { state, ok: false, message: 'Автосалон не активний.', eventType: 'warning' };
+  }
+  const currentLevel = state.dealership?.level ?? 1;
+  const cost = getDealershipUpgradeCost(currentLevel);
+  if (cost === null) {
+    return { state, ok: false, message: 'Автосалон уже максимального 4-го рівня!', eventType: 'info' };
+  }
+  if (state.money < cost) {
+    return {
+      state,
+      ok: false,
+      message: `Для покращення автосалону до ${currentLevel + 1}-го рівня потрібно $${cost.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+  const nextLevel = currentLevel + 1;
+  const info = getDealershipLevelInfo(nextLevel);
+  const msg = `Автосалон покращено до ${nextLevel}-го рівня («${info.title}»)! Відкрито фабричні авто до $${info.maxBasePrice.toLocaleString()}!`;
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...state,
+      money: state.money - cost,
+      dealership: { ...state.dealership, level: nextLevel },
+      historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
+    },
+  };
+}
+
 export function buyFactoryCar(state: PlayerState, modelId: string): ActionResult {
   if (!isDealershipActive(state)) {
     return {
@@ -1734,6 +1792,16 @@ export function buyFactoryCar(state: PlayerState, modelId: string): ActionResult
   const model = CAR_MODELS.find((m) => m.id === modelId);
   if (!model) {
     return { state, ok: false, message: 'Модель авто не знайдено.', eventType: 'warning' };
+  }
+
+  const levelInfo = getDealershipLevelInfo(state.dealership?.level ?? 1);
+  if (model.basePrice > levelInfo.maxBasePrice) {
+    return {
+      state,
+      ok: false,
+      message: `${model.brand} ${model.name} недоступна на ${levelInfo.level}-му рівні автосалону! Покращіть салон.`,
+      eventType: 'warning',
+    };
   }
 
   const price = getFactoryCarPrice(model);
@@ -1821,6 +1889,7 @@ export function applyCrisisEvent(state: PlayerState, crisisId: CrisisEventId): A
         playerListings: cleanListings,
         dealership: {
           status: 'locked',
+          level: 1,
           daysUntilRent: 7,
           openCost: DEALERSHIP_REVOKED_OPEN_COST,
         },

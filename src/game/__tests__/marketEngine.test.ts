@@ -48,6 +48,7 @@ import {
   spawnSecretCar,
   startShadowHeist,
   unlockSecretMode,
+  upgradeDealership,
   washCar,
 } from '../marketEngine';
 import type { CarInstance } from '../types';
@@ -452,7 +453,7 @@ describe('marketEngine & replayability', () => {
     expect(state.garage[0].vinClean).toBe(true);
 
     // Weekly upkeep on day 7 takes 30% of player's budget
-    state = { ...state, money: 100000, dealership: { status: 'active', daysUntilRent: 1 } };
+    state = { ...state, money: 100000, dealership: { status: 'active', level: 1, daysUntilRent: 1 } };
     const upkeepDay = advanceDay(state);
     expect(upkeepDay.state.dealership.status).toBe('active');
     expect(upkeepDay.state.dealership.daysUntilRent).toBe(7);
@@ -484,7 +485,7 @@ describe('marketEngine & replayability', () => {
     const withDealer = {
       ...base,
       money: 100000,
-      dealership: { status: 'active' as const, daysUntilRent: 5, openCost: DEALERSHIP_OPEN_COST },
+      dealership: { status: 'active' as const, level: 1, daysUntilRent: 5, openCost: DEALERSHIP_OPEN_COST },
       garage: [makeSampleCar({ isStolen: true, vinClean: false })],
     };
     const raid = applyCrisisEvent(withDealer, 'dealership_illegal_raid');
@@ -523,12 +524,26 @@ describe('marketEngine & replayability', () => {
     expect(aucState.auctionLots.find((l) => l.id === lot.id)?.resolved).toBe(true);
     expect(aucState.garage.length).toBeGreaterThanOrEqual(1);
 
-    // Prestige reset at $5,000,000+
+    // Prestige reset at $5,000,000+ unlocks 5th origin ('dealer_heir') with active dealership
     const prestigeReady = { ...aucState, money: PRESTIGE_NET_WORTH_TARGET };
-    const presRes = prestigeReset(prestigeReady, 'honest');
+    const presRes = prestigeReset(prestigeReady, 'dealer_heir');
     expect(presRes.ok).toBe(true);
     expect(presRes.state.prestigeLevel).toBe(1);
-    expect(presRes.state.garageCapacity).toBe(3); // 2 + 1
-    expect(getEffectiveSellBonus(presRes.state)).toBeCloseTo(0.14, 2); // 0.04 honest + 0.10 prestige
+    expect(presRes.state.dealership.status).toBe('active');
+    expect(presRes.state.dealership.level).toBe(1);
+    expect(presRes.state.garageCapacity).toBe(5); // 4 + 1
+    expect(getEffectiveSellBonus(presRes.state)).toBeCloseTo(0.15, 2); // 0.05 dealer_heir + 0.10 prestige
+
+    // Dealership levels gate expensive factory cars until upgraded
+    const divoAttempt = buyFactoryCar({ ...presRes.state, money: 10000000 }, 'bugatti-divo');
+    expect(divoAttempt.ok).toBe(false);
+
+    let lvState = { ...presRes.state, money: 10000000 };
+    lvState = upgradeDealership(lvState).state; // level 2
+    lvState = upgradeDealership(lvState).state; // level 3
+    lvState = upgradeDealership(lvState).state; // level 4
+    expect(lvState.dealership.level).toBe(4);
+    const divoSuccess = buyFactoryCar(lvState, 'bugatti-divo');
+    expect(divoSuccess.ok).toBe(true);
   });
 });

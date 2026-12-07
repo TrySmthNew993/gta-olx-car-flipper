@@ -53,6 +53,7 @@ import {
   tuneCar,
   unlistCarFromOlx,
   unlockSecretMode,
+  upgradeDealership,
   upgradeGarage,
   washCar,
 } from './game/marketEngine';
@@ -87,7 +88,9 @@ function loadSavedState(): PlayerState {
       prestigeLevel: typeof parsed.prestigeLevel === 'number' ? parsed.prestigeLevel : 0,
       bribedToday: Boolean(parsed.bribedToday),
       auctionLots: Array.isArray(parsed.auctionLots) ? parsed.auctionLots : [],
-      dealership: parsed.dealership ?? { status: 'locked', daysUntilRent: 7, openCost: 100000 },
+      dealership: parsed.dealership
+        ? { ...parsed.dealership, level: parsed.dealership.level ?? 1 }
+        : { status: 'locked', level: 1, daysUntilRent: 7, openCost: 100000 },
       secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
   } catch {
@@ -356,6 +359,7 @@ export function App() {
             onOpenDealership={() => applyResult(openDealership(state))}
             onPayDebt={() => applyResult(payDealershipDebt(state))}
             onReopenDealership={() => applyResult(reopenDealership(state))}
+            onUpgradeDealership={() => applyResult(upgradeDealership(state))}
             onBuyFactoryCar={(modelId) => {
               const res = buyFactoryCar(state, modelId);
               applyResult(res);
@@ -511,9 +515,10 @@ export function App() {
 
       {showOriginModal && (
         <OriginSelectModal
+          prestigeUnlocked={(state.prestigeLevel ?? 0) >= 1}
           onClose={() => setShowOriginModal(false)}
           onSelect={(originId) => {
-            const fresh = createInitialState(originId);
+            const fresh = createInitialState(originId, state.prestigeLevel ?? 0);
             setState(fresh);
             setShowOriginModal(false);
             setActiveTab('olx');
@@ -524,6 +529,7 @@ export function App() {
 
       {prestigeOriginModal && (
         <OriginSelectModal
+          prestigeUnlocked={true}
           onClose={() => setPrestigeOriginModal(false)}
           onSelect={(originId) => {
             applyResult(prestigeReset(state, originId));

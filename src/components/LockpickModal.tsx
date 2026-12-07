@@ -56,12 +56,13 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
   const [stageIdx, setStageIdx] = useState(0);
   const [failed, setFailed] = useState(false);
   const [failReason, setFailReason] = useState('');
-  const [secondLifeReady, setSecondLifeReady] = useState(secondLifeCharges > 0);
+  const maxSecondLifePerCar = Math.min(3, Math.max(0, secondLifeCharges));
+  const [secondLifeRemaining, setSecondLifeRemaining] = useState(maxSecondLifePerCar);
   const [secondLifeBanner, setSecondLifeBanner] = useState<string | null>(null);
   const [keyRetryNonce, setKeyRetryNonce] = useState(0);
   const failedRef = useRef(false);
   const completedRef = useRef(false);
-  const secondLifeRef = useRef(secondLifeCharges > 0);
+  const secondLifeRef = useRef(maxSecondLifePerCar);
 
   // ================= GLOBAL CONTINUOUS TIMER =================
   const totalMs = plan.totalSeconds * 1000;
@@ -127,11 +128,13 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
     (reason: string) => {
       if (failedRef.current || completedRef.current) return;
 
-      if (secondLifeRef.current) {
-        secondLifeRef.current = false;
-        setSecondLifeReady(false);
+      if (secondLifeRef.current > 0) {
+        secondLifeRef.current -= 1;
+        setSecondLifeRemaining(secondLifeRef.current);
         onConsumeSecondLife?.();
-        setSecondLifeBanner(`Друге Життя врятувало! (${reason}) Спробуйте цей етап ще раз!`);
+        setSecondLifeBanner(
+          `Друге Життя врятувало! (${reason}) Залишилось на це авто: ${secondLifeRef.current}/${maxSecondLifePerCar}.`
+        );
 
         if (timeLeftRef.current <= 0) {
           timeLeftRef.current = 12000;
@@ -167,7 +170,7 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
         onComplete(false);
       }, 950);
     },
-    [currentStage, initialAlarmModes, onComplete, onConsumeSecondLife]
+    [currentStage, initialAlarmModes, maxSecondLifePerCar, onComplete, onConsumeSecondLife]
   );
 
   const advanceStage = useCallback(() => {
@@ -448,10 +451,12 @@ export const LockpickModal: React.FC<LockpickModalProps> = ({
                 Знято за наводку: <span className="font-mono font-bold text-rose-300">-${listing.askingPrice.toLocaleString()}</span> • Баланс:{' '}
                 <span className="font-mono font-bold text-emerald-300">${playerMoney.toLocaleString()}</span>
               </p>
-              {secondLifeCharges > 0 && (
+              {maxSecondLifePerCar > 0 && (
                 <p className="mt-1 inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-200">
                   <Heart className="h-3 w-3 text-rose-400" />
-                  {secondLifeReady ? 'Друге Життя готове' : 'Друге Життя використано'}
+                  {secondLifeRemaining > 0
+                    ? `Друге Життя: ${secondLifeRemaining}/${maxSecondLifePerCar} (до 3 на авто)`
+                    : 'Друге Життя вичерпано на це авто'}
                 </p>
               )}
             </div>

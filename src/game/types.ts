@@ -105,7 +105,7 @@ export interface GameLogEntry {
   text: string;
 }
 
-export type CareerOriginId = 'honest' | 'phantom' | 'pechersk' | 'hardcore';
+export type CareerOriginId = 'honest' | 'phantom' | 'pechersk' | 'hardcore' | 'dealer_heir';
 
 export type PerkId =
   | 'sto_discount'
@@ -131,6 +131,8 @@ export interface CareerOrigin {
   offerCountDelta: number; // e.g. -1 = fewer buyers
   dailyGarageUpkeep: number; // e.g. 350 = daily rent
   startsWithShadowLocked: boolean;
+  startsWithDealership?: boolean;
+  requiresPrestige?: boolean;
   earlySellPenalty: number; // e.g. -0.15 early game penalty
   pros: string[];
   cons: string[];
@@ -252,6 +254,7 @@ export type DealershipStatus = 'locked' | 'active' | 'paused_debt' | 'closed_hea
 
 export interface DealershipState {
   status: DealershipStatus;
+  level: number; // 1 - 4
   daysUntilRent: number;
   openCost?: number;
 }
