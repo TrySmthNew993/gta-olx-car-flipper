@@ -12,6 +12,7 @@ import {
   SHADOW_TITLES,
 } from './catalog';
 import type {
+  AuctionLot,
   BuyerOffer,
   BuyerType,
   CarClass,
@@ -443,4 +444,69 @@ export function generateContract(day: number, reputation: number): Contract {
   ];
 
   return pick(templates)();
+}
+
+const AUCTION_HINTS = [
+  'Конфіскат митниці — ключі є, але всередину не заглядали',
+  'Спадщина з закритого підземного паркінгу',
+  'Лот банкрута без техогляду (можливий сюрприз!)',
+  'Закритий лот страхової — пробіг і стан приховані',
+  'VIP-конфіскат без документів огляду',
+];
+
+const AUCTION_BOT_NAMES = [
+  'Артём_АвтоБізнес',
+  'Денис_ПерекупPRO',
+  'Макс_Дилер',
+  'Тарас_Гараж',
+  'Олег_ЛюксАвто',
+];
+
+export function generateAuctionLots(day: number, count = 3): AuctionLot[] {
+  const buckets: CarClass[][] = [
+    ['economy', 'sedan', 'suv', 'muscle'],
+    ['luxury', 'sports'],
+    ['supercar', 'luxury'],
+  ];
+
+  const lots: AuctionLot[] = [];
+  for (let i = 0; i < count; i++) {
+    const allowed = buckets[i % buckets.length];
+    const pool = CAR_MODELS.filter((m) => allowed.includes(m.carClass) && (day >= 3 || m.basePrice <= 180000));
+    const model = pick(pool.length > 0 ? pool : CAR_MODELS);
+
+    const isStolen = Math.random() < 0.25;
+    const condition = randInt(32, 98);
+    const cleanliness = randInt(25, 96);
+    const realMileage = randInt(8, 210) * 1000;
+    const car = buildCarInstance(model, {
+      isStolen,
+      condition,
+      cleanliness,
+      realMileage,
+      displayedMileage: realMileage,
+      mileageRolledBack: false,
+      inspected: false,
+    });
+
+    const market = calculateMarketValue(car);
+    const startBid = Math.max(500, roundPrice(market * (randInt(34, 46) / 100)));
+    const botMaxBid = Math.max(startBid + 500, roundPrice(market * (randInt(58, 78) / 100)));
+
+    lots.push({
+      id: generateUid('auc'),
+      car,
+      carClass: model.carClass,
+      hint: pick(AUCTION_HINTS),
+      startBid,
+      currentBid: startBid,
+      botMaxBid,
+      highestBidder: 'none',
+      botName: pick(AUCTION_BOT_NAMES),
+      roundsLeft: 3,
+      resolved: false,
+    });
+  }
+
+  return lots;
 }

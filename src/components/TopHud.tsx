@@ -17,7 +17,11 @@ export const TopHud: React.FC<TopHudProps> = ({
   onResetGame,
 }) => {
   const stars = getPoliceStars(state.policeHeat);
-  const bribeCost = getBribeCost(state.policeHeat, state.perks.includes('police_insider'));
+  const bribeCost = getBribeCost(
+    state.policeHeat,
+    state.perks.includes('police_insider'),
+    state.money
+  );
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
@@ -126,12 +130,14 @@ export const TopHud: React.FC<TopHudProps> = ({
               {state.policeHeat > 0 && (
                 <button
                   onClick={onBribePolice}
-                  disabled={state.money < bribeCost}
+                  disabled={state.bribedToday || state.money < bribeCost}
                   className="flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
-                  title="Збити рівень розшуку через знайомих у відділку"
+                  title="Збити рівень розшуку через знайомих у відділку (1 раз на день)"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  Замʼяти (${bribeCost.toLocaleString()})
+                  {state.bribedToday
+                    ? 'Відкуп використано'
+                    : `Замʼяти ($${bribeCost.toLocaleString()})`}
                 </button>
               )}
 

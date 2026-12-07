@@ -27,13 +27,19 @@ import {
   getCareerRank,
   PERK_DEFINITIONS,
 } from '../game/catalog';
-import { getNetWorth, getOriginConfig, SECOND_LIFE_COST } from '../game/marketEngine';
+import {
+  getNetWorth,
+  getOriginConfig,
+  PRESTIGE_NET_WORTH_TARGET,
+  SECOND_LIFE_COST,
+} from '../game/marketEngine';
 import type { CarClass, PerkId, PlayerState } from '../game/types';
 
 interface BusinessHubViewProps {
   state: PlayerState;
   onBuyPerk: (perkId: PerkId) => void;
   onBuySecondLife: () => void;
+  onTriggerPrestige: () => void;
   onUnlockSecretMode: () => void;
   onSetSecretBalance: (amount: number) => void;
   onSpawnSecretCar: (modelId: string) => void;
@@ -45,6 +51,7 @@ export const BusinessHubView: React.FC<BusinessHubViewProps> = ({
   state,
   onBuyPerk,
   onBuySecondLife,
+  onTriggerPrestige,
   onUnlockSecretMode,
   onSetSecretBalance,
   onSpawnSecretCar,
@@ -116,6 +123,37 @@ export const BusinessHubView: React.FC<BusinessHubViewProps> = ({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Prestige (New Game+) Bar */}
+        <div className="mt-4 flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-slate-950/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-amber-300">
+                Престиж {state.prestigeLevel ?? 0} (Нова Гра+)
+              </span>
+              {(state.prestigeLevel ?? 0) > 0 && (
+                <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                  +{(state.prestigeLevel ?? 0) * 10}% продаж • +$
+                  {((state.prestigeLevel ?? 0) * 2000).toLocaleString()} старт • +
+                  {state.prestigeLevel} гараж
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Досягніть капіталу ${PRESTIGE_NET_WORTH_TARGET.toLocaleString()}, щоб почати Нову Гру+ з постійними бонусами (+10% продажу, +$2,000 старту, +1 гараж).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={netWorth < PRESTIGE_NET_WORTH_TARGET}
+            onClick={onTriggerPrestige}
+            className="min-h-[38px] shrink-0 rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {netWorth >= PRESTIGE_NET_WORTH_TARGET
+              ? 'Активувати Престиж (+1)'
+              : `Прогрес: ${Math.min(100, Math.round((netWorth / PRESTIGE_NET_WORTH_TARGET) * 100))}%`}
+          </button>
         </div>
       </div>
 

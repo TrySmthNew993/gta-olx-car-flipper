@@ -61,6 +61,20 @@ export interface MarketListing {
   sold: boolean;
 }
 
+export interface AuctionLot {
+  id: string;
+  car: CarInstance;
+  carClass: CarClass;
+  hint: string;
+  startBid: number;
+  currentBid: number;
+  botMaxBid: number;
+  highestBidder: 'none' | 'player' | 'bot';
+  botName: string;
+  roundsLeft: number;
+  resolved: boolean;
+}
+
 export type BuyerType = 'budget' | 'normal' | 'collector' | 'undercover';
 
 export interface BuyerOffer {
@@ -252,6 +266,8 @@ export interface PlayerState {
   shadowUnlocked: boolean;
   secretModeUnlocked: boolean;
   scandalDaysLeft: number;
+  prestigeLevel: number;
+  bribedToday: boolean;
   dealership: DealershipState;
   activeEvent: MarketEvent;
   contracts: Contract[];
@@ -262,6 +278,7 @@ export interface PlayerState {
   playerListings: PlayerListing[];
   olxListings: MarketListing[];
   shadowListings: MarketListing[];
+  auctionLots: AuctionLot[];
   stats: PlayerStats;
   historyLog: GameLogEntry[];
 }

@@ -39,6 +39,8 @@ import {
   listCarOnOlx,
   openDealership,
   payDealershipDebt,
+  placeAuctionBid,
+  prestigeReset,
   rejectBuyerOffer,
   reopenDealership,
   repaintCar,
@@ -82,6 +84,9 @@ function loadSavedState(): PlayerState {
       shadowUnlocked: parsed.shadowUnlocked ?? true,
       secretModeUnlocked: false,
       scandalDaysLeft: typeof parsed.scandalDaysLeft === 'number' ? parsed.scandalDaysLeft : 0,
+      prestigeLevel: typeof parsed.prestigeLevel === 'number' ? parsed.prestigeLevel : 0,
+      bribedToday: Boolean(parsed.bribedToday),
+      auctionLots: Array.isArray(parsed.auctionLots) ? parsed.auctionLots : [],
       dealership: parsed.dealership ?? { status: 'locked', daysUntilRent: 7, openCost: 100000 },
       secondLifeCharges: typeof parsed.secondLifeCharges === 'number' ? parsed.secondLifeCharges : 0,
     };
@@ -105,6 +110,7 @@ export function App() {
     offer: BuyerOffer;
   } | null>(null);
   const [showOriginModal, setShowOriginModal] = useState(false);
+  const [prestigeOriginModal, setPrestigeOriginModal] = useState(false);
 
   useEffect(() => {
     try {
@@ -279,6 +285,7 @@ export function App() {
         {activeTab === 'olx' && (
           <OlxMarketplace
             listings={state.olxListings}
+            auctionLots={state.auctionLots ?? []}
             playerMoney={state.money}
             inspectCost={inspectCost}
             originId={state.origin}
@@ -286,6 +293,7 @@ export function App() {
             garageFull={garageFull}
             onInspect={(id) => applyResult(inspectOlxListing(state, id))}
             onOpenBuyChat={(listing) => setBuyChatTarget(listing)}
+            onPlaceAuctionBid={(lotId) => applyResult(placeAuctionBid(state, lotId))}
           />
         )}
 
@@ -361,6 +369,7 @@ export function App() {
             state={state}
             onBuyPerk={(perkId) => applyResult(buyPerk(state, perkId))}
             onBuySecondLife={() => applyResult(buySecondLife(state))}
+            onTriggerPrestige={() => setPrestigeOriginModal(true)}
             onUnlockSecretMode={() => applyResult(unlockSecretMode(state))}
             onSetSecretBalance={(amount) => applyResult(setSecretBalance(state, amount))}
             onSpawnSecretCar={(modelId) => applyResult(spawnSecretCar(state, modelId))}
@@ -509,6 +518,17 @@ export function App() {
             setShowOriginModal(false);
             setActiveTab('olx');
             setToast({ text: fresh.historyLog[0].text, type: 'info' });
+          }}
+        />
+      )}
+
+      {prestigeOriginModal && (
+        <OriginSelectModal
+          onClose={() => setPrestigeOriginModal(false)}
+          onSelect={(originId) => {
+            applyResult(prestigeReset(state, originId));
+            setPrestigeOriginModal(false);
+            setActiveTab('olx');
           }}
         />
       )}

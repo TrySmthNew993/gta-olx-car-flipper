@@ -8,6 +8,7 @@ import {
 import {
   buildCarInstance,
   calculateMarketValue,
+  generateAuctionLots,
   generateContract,
   generateOffersForListing,
   generateOlxListings,
@@ -19,6 +20,7 @@ import {
 import { getHeistPlan } from './heistEngine';
 import type {
   ActionResult,
+  AuctionLot,
   BuyerOffer,
   BuyTactic,
   CarColor,
@@ -47,6 +49,7 @@ export const DEALERSHIP_REVOKED_OPEN_COST = 250000;
 export const DEALERSHIP_WEEKLY_UPKEEP_RATE = 0.3;
 export const DEALERSHIP_REOPEN_FEE = 25000;
 export const DEALERSHIP_HEAT_CONFISCATION_RATE = 0.8;
+export const PRESTIGE_NET_WORTH_TARGET = 5000000;
 
 export function isDealershipActive(state: PlayerState): boolean {
   return state.dealership?.status === 'active';
@@ -97,10 +100,11 @@ export function getEffectiveShadowAskingPrice(
 
 export function getEffectiveSellBonus(state: PlayerState): number {
   const origin = getOriginConfig(state.origin);
+  const prestigeBonus = (state.prestigeLevel ?? 0) * 0.1;
   if (origin.earlySellPenalty !== 0 && state.stats.carsSold < 3 && state.day < 5) {
-    return origin.earlySellPenalty;
+    return origin.earlySellPenalty + prestigeBonus;
   }
-  return origin.sellPriceBonus;
+  return origin.sellPriceBonus + prestigeBonus;
 }
 
 export function getStoDiscount(state: PlayerState): number {
@@ -155,8 +159,8 @@ export function getForgeVinCost(car: CarInstance): number {
   return Math.max(400, roundPrice(fairBase * 0.16));
 }
 
-export function getBribeCost(heat: number, hasInsider = false): number {
-  const base = Math.max(400, roundPrice(heat * 35));
+export function getBribeCost(heat: number, hasInsider = false, money = 0): number {
+  const base = Math.max(400, roundPrice(heat * 35 + money * 0.04));
   return hasInsider ? roundPrice(base * 0.7) : base;
 }
 
@@ -234,7 +238,10 @@ function evaluateAchievements(
   };
 }
 
-export function createInitialState(originId: CareerOriginId = 'honest'): PlayerState {
+export function createInitialState(
+  originId: CareerOriginId = 'honest',
+  prestigeLevel = 0
+): PlayerState {
   const day = 1;
   const origin = getOriginConfig(originId);
   const activeEvent = rollMarketEvent(day);
@@ -245,15 +252,17 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
   ];
 
   return {
-    money: origin.startMoney,
+    money: origin.startMoney + prestigeLevel * 2000,
     day,
     reputation: origin.startReputation,
     policeHeat: 0,
-    garageCapacity: origin.startGarageCapacity,
+    garageCapacity: origin.startGarageCapacity + prestigeLevel,
     origin: origin.id,
     shadowUnlocked: !origin.startsWithShadowLocked,
     secretModeUnlocked: false,
     scandalDaysLeft: 0,
+    prestigeLevel,
+    bribedToday: false,
     dealership: {
       status: 'locked',
       daysUntilRent: 7,
@@ -268,6 +277,7 @@ export function createInitialState(originId: CareerOriginId = 'honest'): PlayerS
     playerListings: [],
     olxListings: generateOlxListings(day, origin.startReputation, 12),
     shadowListings: generateShadowListings(day, 6, activeEvent.shadowDiscount ?? 0),
+    auctionLots: generateAuctionLots(day, 3),
     stats: {
       carsSold: 0,
       totalProfit: 0,
@@ -1343,7 +1353,15 @@ export function bribePolice(state: PlayerState): ActionResult {
   if (state.policeHeat <= 0) {
     return { state, ok: false, message: 'Поліція вами зараз не цікавиться.' };
   }
-  const cost = getBribeCost(state.policeHeat, state.perks.includes('police_insider'));
+  if (state.bribedToday) {
+    return {
+      state,
+      ok: false,
+      message: 'Сьогодні ви вже вирішували питання з копами — спробуйте завтра!',
+      eventType: 'warning',
+    };
+  }
+  const cost = getBribeCost(state.policeHeat, state.perks.includes('police_insider'), state.money);
   if (state.money < cost) {
     return {
       state,
@@ -1363,6 +1381,7 @@ export function bribePolice(state: PlayerState): ActionResult {
       ...state,
       money: state.money - cost,
       policeHeat: nextHeat,
+      bribedToday: true,
       historyLog: appendLog(state.historyLog, state.day, 'info', msg),
     },
   };
@@ -1490,6 +1509,7 @@ export function advanceDay(state: PlayerState): ActionResult {
 
   const olxListings = generateOlxListings(nextDay, state.reputation, 12);
   const shadowListings = generateShadowListings(nextDay, 6, nextEvent.shadowDiscount ?? 0);
+  const auctionLots = generateAuctionLots(nextDay, 3);
 
   let nextState: PlayerState = {
     ...state,
@@ -1498,12 +1518,14 @@ export function advanceDay(state: PlayerState): ActionResult {
     policeHeat: nextHeat,
     shadowUnlocked,
     scandalDaysLeft: nextScandalDays,
+    bribedToday: false,
     dealership,
     activeEvent: nextEvent,
     garage,
     playerListings,
     olxListings,
     shadowListings,
+    auctionLots,
     stats: {
       ...state.stats,
       raidsSurvived,
@@ -1835,6 +1857,125 @@ export function applyCrisisEvent(state: PlayerState, crisisId: CrisisEventId): A
       reputation: nextRep,
       scandalDaysLeft: Math.max(state.scandalDaysLeft ?? 0, 3),
       historyLog: appendLog(state.historyLog, state.day, 'warning', msg),
+    },
+  };
+}
+
+export function getAuctionBidStep(lot: AuctionLot): number {
+  return Math.max(250, roundPrice(lot.startBid * 0.12));
+}
+
+export function placeAuctionBid(state: PlayerState, lotId: string): ActionResult {
+  const lot = (state.auctionLots ?? []).find((l) => l.id === lotId && !l.resolved);
+  if (!lot) {
+    return { state, ok: false, message: 'Цей аукціонний лот вже закрито.', eventType: 'warning' };
+  }
+  if (state.garage.length >= state.garageCapacity) {
+    return {
+      state,
+      ok: false,
+      message: 'Гараж переповнений! Звільніть місце перед участю в аукціоні.',
+      eventType: 'warning',
+    };
+  }
+
+  const step = getAuctionBidStep(lot);
+  const nextBid = lot.highestBidder === 'none' ? lot.currentBid : lot.currentBid + step;
+  if (state.money < nextBid) {
+    return {
+      state,
+      ok: false,
+      message: `Не вистачає $${nextBid.toLocaleString()} для ставки на аукціоні.`,
+      eventType: 'warning',
+    };
+  }
+
+  const botWillOutbid = lot.roundsLeft > 1 && nextBid + step <= lot.botMaxBid;
+  if (botWillOutbid) {
+    const botBid = nextBid + step;
+    const updatedLots = state.auctionLots.map((l) =>
+      l.id === lotId
+        ? {
+            ...l,
+            currentBid: botBid,
+            highestBidder: 'bot' as const,
+            roundsLeft: l.roundsLeft - 1,
+          }
+        : l
+    );
+    const msg = `${lot.botName} перебив вашу ставку! Поточна ціна лота: $${botBid.toLocaleString()}.`;
+    return {
+      ok: true,
+      message: msg,
+      eventType: 'info',
+      state: {
+        ...state,
+        auctionLots: updatedLots,
+      },
+    };
+  }
+
+  const wonCar: CarInstance = {
+    ...lot.car,
+    purchasePrice: nextBid,
+    inspected: true,
+    daysHeld: 0,
+  };
+  const updatedLots = state.auctionLots.map((l) =>
+    l.id === lotId
+      ? {
+          ...l,
+          currentBid: nextBid,
+          highestBidder: 'player' as const,
+          resolved: true,
+        }
+      : l
+  );
+  const surpriseNote = wonCar.isStolen
+    ? ' СЮРПРИЗ: авто виявилось з проблемним VIN!'
+    : wonCar.condition >= 85
+    ? ' КРУТО: стан майже ідеальний!'
+    : ' Потребує ремонту на СТО.';
+  const msg = `Виграно сліпий аукціон за $${nextBid.toLocaleString()}! У гаражі: ${wonCar.brand} ${wonCar.name} (${wonCar.condition}%).${surpriseNote}`;
+
+  return {
+    ok: true,
+    message: msg,
+    eventType: wonCar.isStolen ? 'warning' : 'profit',
+    state: {
+      ...state,
+      money: state.money - nextBid,
+      garage: [...state.garage, wonCar],
+      auctionLots: updatedLots,
+      historyLog: appendLog(state.historyLog, state.day, wonCar.isStolen ? 'warning' : 'profit', msg),
+    },
+  };
+}
+
+export function prestigeReset(state: PlayerState, originId: CareerOriginId): ActionResult {
+  const netWorth = getNetWorth(state);
+  if (netWorth < PRESTIGE_NET_WORTH_TARGET) {
+    return {
+      state,
+      ok: false,
+      message: `Для Престижу потрібен капітал $${PRESTIGE_NET_WORTH_TARGET.toLocaleString()}.`,
+      eventType: 'warning',
+    };
+  }
+
+  const nextPrestige = (state.prestigeLevel ?? 0) + 1;
+  const fresh = createInitialState(originId, nextPrestige);
+  const msg = `ПРЕСТИЖ ${nextPrestige} АКТИВОВАНО! Назавжди: +${nextPrestige * 10}% до цін продажу, +$${(
+    nextPrestige * 2000
+  ).toLocaleString()} старту та +${nextPrestige} слотів гаража!`;
+
+  return {
+    ok: true,
+    message: msg,
+    eventType: 'profit',
+    state: {
+      ...fresh,
+      historyLog: appendLog(fresh.historyLog, 1, 'profit', msg),
     },
   };
 }

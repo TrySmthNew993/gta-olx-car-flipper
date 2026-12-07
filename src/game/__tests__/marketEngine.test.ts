@@ -31,12 +31,16 @@ import {
   getEffectiveSellBonus,
   getEffectiveShadowAskingPrice,
   getFactoryCarPrice,
+  getBribeCost,
   getHeatMultiplier,
   getStoDiscount,
   inspectOlxListing,
   isDealershipActive,
   listCarOnOlx,
   openDealership,
+  placeAuctionBid,
+  prestigeReset,
+  PRESTIGE_NET_WORTH_TARGET,
   reopenDealership,
   repairCar,
   rollbackMileage,
@@ -491,5 +495,40 @@ describe('marketEngine & replayability', () => {
     expect(raid.state.dealership.openCost).toBe(DEALERSHIP_REVOKED_OPEN_COST);
     expect(openDealership({ ...raid.state, money: 200000 }).ok).toBe(false);
     expect(openDealership({ ...raid.state, money: 250000 }).ok).toBe(true);
+  });
+
+  it('enforces progressive daily bribe limit, blind auction bidding, and Prestige New Game+', () => {
+    const poorBribe = getBribeCost(50, false, 1000);
+    const richBribe = getBribeCost(50, false, 1000000);
+    expect(richBribe).toBeGreaterThan(poorBribe * 10);
+
+    let state = { ...createInitialState('honest'), policeHeat: 60, money: 100000 };
+    const b1 = bribePolice(state);
+    expect(b1.ok).toBe(true);
+    expect(b1.state.bribedToday).toBe(true);
+    const b2 = bribePolice(b1.state);
+    expect(b2.ok).toBe(false);
+
+    // Blind auction: bidding until won adds car to garage
+    state = { ...b1.state, money: 5000000 };
+    const lot = state.auctionLots[0];
+    let aucState = state;
+    for (let i = 0; i < 4; i++) {
+      const currentLot = aucState.auctionLots.find((l) => l.id === lot.id);
+      if (!currentLot || currentLot.resolved) break;
+      const bidRes = placeAuctionBid(aucState, lot.id);
+      expect(bidRes.ok).toBe(true);
+      aucState = bidRes.state;
+    }
+    expect(aucState.auctionLots.find((l) => l.id === lot.id)?.resolved).toBe(true);
+    expect(aucState.garage.length).toBeGreaterThanOrEqual(1);
+
+    // Prestige reset at $5,000,000+
+    const prestigeReady = { ...aucState, money: PRESTIGE_NET_WORTH_TARGET };
+    const presRes = prestigeReset(prestigeReady, 'honest');
+    expect(presRes.ok).toBe(true);
+    expect(presRes.state.prestigeLevel).toBe(1);
+    expect(presRes.state.garageCapacity).toBe(3); // 2 + 1
+    expect(getEffectiveSellBonus(presRes.state)).toBeCloseTo(0.14, 2); // 0.04 honest + 0.10 prestige
   });
 });
