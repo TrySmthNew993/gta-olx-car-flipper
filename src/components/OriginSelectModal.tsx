@@ -1,21 +1,29 @@
-import React from 'react';
-import { Sparkles, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Sparkles, Trash2, X } from 'lucide-react';
 import { CAREER_ORIGINS } from '../game/catalog';
 import type { CareerOriginId } from '../game/types';
 
 interface OriginSelectModalProps {
   prestigeUnlocked?: boolean;
-  onSelect: (originId: CareerOriginId) => void;
+  prestigeLevel?: number;
+  isPrestigeUpgrade?: boolean;
+  onSelect: (originId: CareerOriginId, keepPrestige: boolean) => void;
+  onFullReset?: () => void;
   onClose: () => void;
 }
 
 export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({
   prestigeUnlocked = false,
+  prestigeLevel = 0,
+  isPrestigeUpgrade = false,
   onSelect,
+  onFullReset,
   onClose,
 }) => {
+  const [keepPrestige, setKeepPrestige] = useState(true);
+  const canUsePrestigeOrigins = isPrestigeUpgrade || (prestigeUnlocked && keepPrestige);
   const visibleOrigins = CAREER_ORIGINS.filter(
-    (origin) => !origin.requiresPrestige || prestigeUnlocked
+    (origin) => !origin.requiresPrestige || canUsePrestigeOrigins
   );
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/85 p-0 backdrop-blur-sm sm:items-center sm:p-4">
@@ -40,11 +48,43 @@ export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({
           </button>
         </div>
 
+        {!isPrestigeUpgrade && prestigeLevel > 0 && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3.5 py-2.5 text-xs">
+            <span className="font-semibold text-amber-200">
+              Режим нової карʼєри (Престиж {prestigeLevel}):
+            </span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setKeepPrestige(true)}
+                className={`rounded-lg px-2.5 py-1 font-bold transition ${
+                  keepPrestige
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'border border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+              >
+                З Престижем ({prestigeLevel})
+              </button>
+              <button
+                type="button"
+                onClick={() => setKeepPrestige(false)}
+                className={`rounded-lg px-2.5 py-1 font-bold transition ${
+                  !keepPrestige
+                    ? 'bg-teal-500 text-slate-950'
+                    : 'border border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+              >
+                Без Престижу (0)
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="grid gap-3 sm:grid-cols-2">
           {visibleOrigins.map((origin) => (
             <button
               key={origin.id}
-              onClick={() => onSelect(origin.id)}
+              onClick={() => onSelect(origin.id, keepPrestige)}
               className="flex flex-col justify-between rounded-2xl border border-slate-700 bg-slate-950/80 p-4 text-left transition hover:border-teal-400 hover:bg-slate-800/80 active:scale-[0.99]"
             >
               <div>
@@ -73,6 +113,22 @@ export const OriginSelectModal: React.FC<OriginSelectModalProps> = ({
             </button>
           ))}
         </div>
+
+        {onFullReset && (
+          <div className="mt-4 flex flex-col items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-950/20 px-4 py-3 sm:flex-row">
+            <span className="text-xs text-rose-200">
+              Хочете очистити абсолютно весь прогрес, Престиж та збереження?
+            </span>
+            <button
+              type="button"
+              onClick={onFullReset}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/20 px-3 py-1.5 text-xs font-bold text-rose-200 transition hover:bg-rose-500/35"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Повне скидання даних
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

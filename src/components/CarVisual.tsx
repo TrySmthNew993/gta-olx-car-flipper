@@ -78,16 +78,8 @@ export const CarVisual: React.FC<CarVisualProps> = ({ car, compact = false }) =>
         </div>
       </div>
 
-      {/* Bottom color & plate badges */}
-      <div className="absolute inset-x-2.5 bottom-2.5 z-10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-950/80 px-2 py-0.5 text-[10px] font-medium text-slate-200 backdrop-blur-sm">
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
-            style={{ backgroundColor: car.colorHex }}
-          />
-          <span className="max-w-[115px] truncate">{car.colorName}</span>
-        </div>
-
+      {/* Bottom plate badge */}
+      <div className="absolute inset-x-2.5 bottom-2.5 z-10 flex items-center justify-end gap-2">
         <div className="rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-slate-200 backdrop-blur-sm">
           {car.plate}
         </div>

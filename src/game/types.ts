@@ -17,11 +17,6 @@ export interface CarModel {
   image: string;
 }
 
-export interface CarColor {
-  hex: string;
-  name: string;
-}
-
 export interface CarInstance {
   id: string;
   modelId: string;
@@ -30,8 +25,6 @@ export interface CarInstance {
   carClass: CarClass;
   year: number;
   image: string;
-  colorHex: string;
-  colorName: string;
   plate: string;
   realMileage: number;
   displayedMileage: number;

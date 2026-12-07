@@ -43,7 +43,6 @@ import {
   prestigeReset,
   rejectBuyerOffer,
   reopenDealership,
-  repaintCar,
   repairCar,
   rollbackMileage,
   setSecretBalance,
@@ -332,7 +331,6 @@ export function App() {
             onWash={(id) => applyResult(washCar(state, id))}
             onRepair={(id) => applyResult(repairCar(state, id))}
             onTune={(id) => applyResult(tuneCar(state, id))}
-            onRepaint={(id) => applyResult(repaintCar(state, id))}
             onRollback={(id) => applyResult(rollbackMileage(state, id))}
             onForgeVin={(id) => applyResult(forgeVin(state, id))}
             onListCar={(id, price, isTop) => {
@@ -517,13 +515,32 @@ export function App() {
       {showOriginModal && (
         <OriginSelectModal
           prestigeUnlocked={(state.prestigeLevel ?? 0) >= 1}
+          prestigeLevel={state.prestigeLevel ?? 0}
           onClose={() => setShowOriginModal(false)}
-          onSelect={(originId) => {
-            const fresh = createInitialState(originId, state.prestigeLevel ?? 0);
+          onSelect={(originId, keepPrestige) => {
+            const fresh = createInitialState(
+              originId,
+              keepPrestige ? (state.prestigeLevel ?? 0) : 0
+            );
             setState(fresh);
             setShowOriginModal(false);
             setActiveTab('olx');
             setToast({ text: fresh.historyLog[0].text, type: 'info' });
+          }}
+          onFullReset={() => {
+            try {
+              localStorage.removeItem(STORAGE_KEY);
+            } catch {
+              // ignore storage errors
+            }
+            const fresh = createInitialState('honest', 0);
+            setState(fresh);
+            setShowOriginModal(false);
+            setActiveTab('olx');
+            setToast({
+              text: 'Усі дані гравця повністю скинуто! Починаємо з чистого аркуша.',
+              type: 'warning',
+            });
           }}
         />
       )}
@@ -531,6 +548,7 @@ export function App() {
       {prestigeOriginModal && (
         <OriginSelectModal
           prestigeUnlocked={true}
+          isPrestigeUpgrade={true}
           onClose={() => setPrestigeOriginModal(false)}
           onSelect={(originId) => {
             applyResult(prestigeReset(state, originId));

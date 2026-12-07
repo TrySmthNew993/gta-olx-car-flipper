@@ -62,8 +62,6 @@ function makeSampleCar(overrides: Partial<CarInstance> = {}): CarInstance {
     carClass: 'sedan',
     year: 2012,
     image: './images/cars/subaru-impreza-wrx.jpg',
-    colorHex: '#2563eb',
-    colorName: 'Синій Сапфір',
     plate: 'AA 1234 AB',
     realMileage: 120000,
     displayedMileage: 120000,

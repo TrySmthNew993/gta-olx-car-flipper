@@ -2,7 +2,6 @@ import {
   BUYER_MESSAGES,
   BUYER_NAMES,
   CAR_CLASS_LABELS,
-  CAR_COLORS,
   CAR_MODELS,
   MARKET_EVENTS,
   OLX_DESCRIPTIONS_BY_SELLER,
@@ -93,7 +92,6 @@ export function buildCarInstance(
     inspected?: boolean;
   }
 ): CarInstance {
-  const color = pick(CAR_COLORS);
   const year = randInt(model.yearRange[0], model.yearRange[1]);
 
   return {
@@ -104,8 +102,6 @@ export function buildCarInstance(
     carClass: model.carClass,
     year,
     image: model.image,
-    colorHex: color.hex,
-    colorName: color.name,
     plate: generatePlate(),
     realMileage: options.realMileage,
     displayedMileage: options.displayedMileage,

@@ -1,6 +1,5 @@
 import {
   ACHIEVEMENT_DEFINITIONS,
-  CAR_COLORS,
   CAR_MODELS,
   CAREER_ORIGINS,
   PERK_DEFINITIONS,
@@ -23,7 +22,6 @@ import type {
   AuctionLot,
   BuyerOffer,
   BuyTactic,
-  CarColor,
   CareerOrigin,
   CareerOriginId,
   CarInstance,
@@ -42,7 +40,6 @@ export const INSPECT_COST = 150;
 export const WASH_COST = 120;
 export const ROLLBACK_COST = 250;
 export const TOP_LISTING_COST = 300;
-export const REPAINT_COST = 400;
 export const SECOND_LIFE_COST = 1500;
 export const DEALERSHIP_OPEN_COST = 100000;
 export const DEALERSHIP_REVOKED_OPEN_COST = 250000;
@@ -148,10 +145,6 @@ export function getEffectiveInspectCost(state: PlayerState): number {
 
 export function getEffectiveWashCost(state: PlayerState): number {
   return roundPrice(WASH_COST * (1 - getStoDiscount(state)));
-}
-
-export function getEffectiveRepaintCost(state: PlayerState): number {
-  return roundPrice(REPAINT_COST * (1 - getStoDiscount(state)));
 }
 
 export function getGarageUpgradeCost(currentCapacity: number): number | null {
@@ -812,40 +805,6 @@ export function tuneCar(state: PlayerState, carId: string): ActionResult {
       ...state,
       money: state.money - cost,
       garage: updateGarageCar(state, carId, (c) => ({ ...c, tuningLevel: nextLevel })),
-      historyLog: appendLog(state.historyLog, state.day, 'info', msg),
-    },
-  };
-}
-
-export function repaintCar(state: PlayerState, carId: string, color?: CarColor): ActionResult {
-  const car = state.garage.find((c) => c.id === carId);
-  if (!car) return { state, ok: false, message: 'Авто не знайдено в гаражі.' };
-
-  const cost = getEffectiveRepaintCost(state);
-  if (state.money < cost) {
-    return { state, ok: false, message: `Перефарбування коштує $${cost}.`, eventType: 'warning' };
-  }
-
-  const alternatives = CAR_COLORS.filter((c) => c.hex !== car.colorHex);
-  const nextColor = color ?? alternatives[Math.floor(Math.random() * alternatives.length)];
-  const heatReduction = car.isStolen && !car.vinClean ? 5 : 2;
-  const nextHeat = Math.max(0, state.policeHeat - heatReduction);
-
-  const msg = `${car.brand} ${car.name} перефарбовано у «${nextColor.name}» (-$${cost}, -${heatReduction}% розшуку).`;
-  return {
-    ok: true,
-    message: msg,
-    eventType: 'info',
-    state: {
-      ...state,
-      money: state.money - cost,
-      policeHeat: nextHeat,
-      garage: updateGarageCar(state, carId, (c) => ({
-        ...c,
-        colorHex: nextColor.hex,
-        colorName: nextColor.name,
-        cleanliness: Math.max(c.cleanliness, 85),
-      })),
       historyLog: appendLog(state.historyLog, state.day, 'info', msg),
     },
   };

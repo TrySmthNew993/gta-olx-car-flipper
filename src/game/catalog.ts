@@ -2,7 +2,6 @@ import type {
   AchievementDefinition,
   BuyerType,
   CarClass,
-  CarColor,
   CareerOrigin,
   CarModel,
   MarketEvent,
@@ -886,17 +885,6 @@ export function getCareerRank(netWorth: number): {
   }
   return { title: 'Легенда Автобазару', nextTitle: null, nextThreshold: null };
 }
-
-export const CAR_COLORS: CarColor[] = [
-  { hex: '#e11d48', name: 'Червоний Рубін' },
-  { hex: '#2563eb', name: 'Синій Сапфір' },
-  { hex: '#10b981', name: 'Смарагдовий Британець' },
-  { hex: '#f59e0b', name: 'Золотий Металік' },
-  { hex: '#f8fafc', name: 'Перлинний Білий' },
-  { hex: '#334155', name: 'Графіт Мокрий Асфальт' },
-  { hex: '#9333ea', name: 'Ультрафіолет' },
-  { hex: '#18181b', name: 'Глянцевий Чорний' },
-];
 
 export const SELLER_NAMES: Record<SellerType, string[]> = {
   grandpa: ['Дід Петро з Печерська', 'Микола Іванович', 'Пан Василь (пенсіонер)', 'Дядько Гриша'],
