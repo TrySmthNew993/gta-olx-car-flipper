@@ -546,4 +546,23 @@ describe('marketEngine & replayability', () => {
     const divoSuccess = buyFactoryCar(lvState, 'bugatti-divo');
     expect(divoSuccess.ok).toBe(true);
   });
+
+  it('automatically advances to the next day after 2 completed deals', () => {
+    let state = { ...createInitialState('honest'), money: 200000, garageCapacity: 4 };
+    expect(state.day).toBe(1);
+    expect(state.dealsToday).toBe(0);
+
+    // Deal 1: buy first OLX car -> stays on Day 1, dealsToday becomes 1
+    const deal1 = buyOlxCar(state, state.olxListings[0].id, state.olxListings[0].askingPrice);
+    expect(deal1.ok).toBe(true);
+    expect(deal1.state.day).toBe(1);
+    expect(deal1.state.dealsToday).toBe(1);
+
+    // Deal 2: buy second OLX car -> auto-advances to Day 2 and resets dealsToday to 0
+    state = deal1.state;
+    const deal2 = buyOlxCar(state, state.olxListings[1].id, state.olxListings[1].askingPrice);
+    expect(deal2.ok).toBe(true);
+    expect(deal2.state.day).toBe(2);
+    expect(deal2.state.dealsToday).toBe(0);
+  });
 });

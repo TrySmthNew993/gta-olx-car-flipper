@@ -50,6 +50,7 @@ export const DEALERSHIP_WEEKLY_UPKEEP_RATE = 0.3;
 export const DEALERSHIP_REOPEN_FEE = 25000;
 export const DEALERSHIP_HEAT_CONFISCATION_RATE = 0.8;
 export const PRESTIGE_NET_WORTH_TARGET = 5000000;
+export const DEALS_PER_DAY = 2;
 
 export function isDealershipActive(state: PlayerState): boolean {
   return state.dealership?.status === 'active';
@@ -257,6 +258,27 @@ function evaluateAchievements(
   };
 }
 
+function recordDealAndMaybeAdvanceDay(result: ActionResult): ActionResult {
+  if (!result.ok) return result;
+  const nextDeals = (result.state.dealsToday ?? 0) + 1;
+  if (nextDeals < DEALS_PER_DAY) {
+    return {
+      ...result,
+      state: {
+        ...result.state,
+        dealsToday: nextDeals,
+      },
+    };
+  }
+  const dayRes = advanceDay({ ...result.state, dealsToday: 0 });
+  return {
+    ...result,
+    state: dayRes.state,
+    message: `${result.message} • Виконано ${DEALS_PER_DAY}/${DEALS_PER_DAY} угоди за день — настав День ${dayRes.state.day}!`,
+    eventType: dayRes.eventType === 'danger' ? 'danger' : result.eventType,
+  };
+}
+
 export function createInitialState(
   originId: CareerOriginId = 'honest',
   prestigeLevel = 0
@@ -281,6 +303,7 @@ export function createInitialState(
     secretModeUnlocked: false,
     scandalDaysLeft: 0,
     prestigeLevel,
+    dealsToday: 0,
     bribedToday: false,
     dealership: {
       status: origin.startsWithDealership ? 'active' : 'locked',
@@ -543,7 +566,7 @@ export function buyOlxCar(
 
   const logMsg = `Куплено ${boughtCar.brand} ${boughtCar.name} (${boughtCar.year}) на OLX за $${agreedPrice.toLocaleString()}.`;
 
-  return {
+  return recordDealAndMaybeAdvanceDay({
     ok: true,
     message: logMsg,
     eventType: 'profit',
@@ -554,7 +577,7 @@ export function buyOlxCar(
       olxListings: state.olxListings.map((l) => (l.id === listingId ? { ...l, sold: true } : l)),
       historyLog: appendLog(state.historyLog, state.day, 'info', logMsg),
     },
-  };
+  });
 }
 
 export function startShadowHeist(state: PlayerState, listingId: string): ActionResult {
@@ -702,7 +725,7 @@ export function acquireShadowCar(
     stolenSecurityLevel: plan.securityLevel,
   });
 
-  return {
+  return recordDealAndMaybeAdvanceDay({
     ok: true,
     message:
       achResult.unlockedTitles.length > 0
@@ -710,7 +733,7 @@ export function acquireShadowCar(
         : msg,
     eventType: 'warning',
     state: achResult.state,
-  };
+  });
 }
 
 function updateGarageCar(
@@ -1349,7 +1372,7 @@ export function completeSale(
 
   const achResult = evaluateAchievements(nextStateBase);
 
-  return {
+  return recordDealAndMaybeAdvanceDay({
     ok: true,
     message:
       achResult.unlockedTitles.length > 0
@@ -1357,7 +1380,7 @@ export function completeSale(
         : msg,
     eventType: extraWarning ? 'warning' : 'profit',
     state: achResult.state,
-  };
+  });
 }
 
 export function rejectBuyerOffer(state: PlayerState, carId: string, offerId: string): PlayerState {
@@ -1538,6 +1561,7 @@ export function advanceDay(state: PlayerState): ActionResult {
     policeHeat: nextHeat,
     shadowUnlocked,
     scandalDaysLeft: nextScandalDays,
+    dealsToday: 0,
     bribedToday: false,
     dealership,
     activeEvent: nextEvent,
@@ -1826,7 +1850,7 @@ export function buyFactoryCar(state: PlayerState, modelId: string): ActionResult
   factoryCar.purchasePrice = price;
 
   const msg = `Доставлено з фабрики: новий ${model.brand} ${model.name} (0 км) за $${price.toLocaleString()}!`;
-  return {
+  return recordDealAndMaybeAdvanceDay({
     ok: true,
     message: msg,
     eventType: 'profit',
@@ -1836,7 +1860,7 @@ export function buyFactoryCar(state: PlayerState, modelId: string): ActionResult
       garage: [...state.garage, factoryCar],
       historyLog: appendLog(state.historyLog, state.day, 'profit', msg),
     },
-  };
+  });
 }
 
 export type CrisisEventId =
@@ -2007,7 +2031,7 @@ export function placeAuctionBid(state: PlayerState, lotId: string): ActionResult
     : ' Потребує ремонту на СТО.';
   const msg = `Виграно сліпий аукціон за $${nextBid.toLocaleString()}! У гаражі: ${wonCar.brand} ${wonCar.name} (${wonCar.condition}%).${surpriseNote}`;
 
-  return {
+  return recordDealAndMaybeAdvanceDay({
     ok: true,
     message: msg,
     eventType: wonCar.isStolen ? 'warning' : 'profit',
@@ -2018,7 +2042,7 @@ export function placeAuctionBid(state: PlayerState, lotId: string): ActionResult
       auctionLots: updatedLots,
       historyLog: appendLog(state.historyLog, state.day, wonCar.isStolen ? 'warning' : 'profit', msg),
     },
-  };
+  });
 }
 
 export function prestigeReset(state: PlayerState, originId: CareerOriginId): ActionResult {

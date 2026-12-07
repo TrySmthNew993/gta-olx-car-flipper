@@ -86,6 +86,7 @@ function loadSavedState(): PlayerState {
       secretModeUnlocked: false,
       scandalDaysLeft: typeof parsed.scandalDaysLeft === 'number' ? parsed.scandalDaysLeft : 0,
       prestigeLevel: typeof parsed.prestigeLevel === 'number' ? parsed.prestigeLevel : 0,
+      dealsToday: typeof parsed.dealsToday === 'number' ? parsed.dealsToday : 0,
       bribedToday: Boolean(parsed.bribedToday),
       auctionLots: Array.isArray(parsed.auctionLots) ? parsed.auctionLots : [],
       dealership: parsed.dealership

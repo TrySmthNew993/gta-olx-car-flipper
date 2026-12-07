@@ -270,6 +270,7 @@ export interface PlayerState {
   secretModeUnlocked: boolean;
   scandalDaysLeft: number;
   prestigeLevel: number;
+  dealsToday: number;
   bribedToday: boolean;
   dealership: DealershipState;
   activeEvent: MarketEvent;
